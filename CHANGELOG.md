@@ -1,5 +1,28 @@
 # Changelog
 
+## RPTTS 0.9.0 (Beta)
+
+The first public beta of **RPTTS (Roleplay Text-to-speech)**, a custom build of RTTS 1.1.1 for roleplay. It started
+as a small project for roleplay, and I hope you enjoy it. See the [README](README.md) for everything below.
+
+- **Character voices (RVC):** import an RVC voice (`.pth` + `.index`) and speak in that character's voice with any
+  voice engine; character profiles.
+- **Six more voice engines:** Chatterbox Turbo, Chatterbox and Chatterbox Nano, Pocket TTS, Qwen3-TTS 0.6B and 1.7B
+  (plus an experimental 1.7B int8), with streaming speech and queued messages.
+- **Sound tags with lengths** (`[laugh:long]`), and voices made for RPTTS: Chatterbox voices from Qwen3-TTS's
+  speakers, Qwen3-TTS voices from Kokoro, Chatterbox and Orpheus, and sound-tag recordings for Qwen3-TTS.
+- **Speaking tones** for Qwen3-TTS 1.7B.
+- **Translate my speech:** English into Japanese, Mandarin or Polish, on your PC, with a dictionary.
+- **Resource Protection:** a notice when the graphics card stays overloaded during play.
+- **Diagnostics** (off by default, local, never your messages).
+- **A new look** (Midnight theme, RPTTS mark) and a new installer: transparency page, optional voice engine setup,
+  optional VB-CABLE download from VB-Audio, and updates from github.com/RennySilence/RPTTS (checked by SHA-256).
+- **No data collection:** RTTS's optional anonymous voice statistics are removed in RPTTS.
+- **Licences:** `THIRD_PARTY_LICENSES.txt` lists everything packed into RPTTS.exe, each with its licence in full and
+  where its source code is.
+
+The entries below are the original RTTS's.
+
 ## 1.1.1
 
 - The GitHub account moved from CepsiPola to **RobloxTTS**. RTTS now checks **github.com/RobloxTTS/RTTS** for updates. That is the only official download page.

@@ -1,0 +1,7 @@
+# RTTS Custom: the RVC worker's environment (.venv-rvc), kept apart from RTTS's own (.venv) so PyTorch can't clash
+# with it. torch itself is installed by setup_rvc.ps1 from the PyTorch index that fits the graphics card
+# (torch==2.14.1 with cu126, cu130 for RTX 50-series, or cpu). Versions tested together on 2026-11-28.
+numpy==2.5.5
+scipy==1.18.1
+faiss-cpu==1.16.0
+safetensors==0.8.0

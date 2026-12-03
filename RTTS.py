@@ -10,8 +10,13 @@ in English, Spanish, French, Portuguese (Brazil), German, Hindi, Russian, Arabic
 Chinese. Every model runs on your own PC (no account, no API key, no internet after
 the one-time download). RTTS's own text is translated in rtts_i18n.py.
 
+RPTTS (this build, Roleplay Text-to-speech, formerly "RTTS Custom"): an optional character voice stage (RVC voice
+conversion, see rtts_rvc.py and rvc_worker/) turns the spoken message into an imported character's voice before it
+plays. It keeps its settings in %APPDATA%\\RTTS-Custom, apart from the regular RTTS, and only updates itself from its
+own GitHub releases (RPTTS_REPO), never from the original RTTS's.
 
-Made using AI
+
+Made using AI (RTTS: mostly Claude; RPTTS: Claude Code and Codex)
 """
 
 import atexit
@@ -34,7 +39,7 @@ import urllib.error
 import urllib.request
 import uuid
 import webbrowser
-from collections import namedtuple
+from collections import deque, namedtuple
 from pathlib import Path
 
 # pythonw.exe (no console) has no stdout/stderr; make sure printing never crashes.
@@ -44,35 +49,64 @@ if sys.stderr is None:
     sys.stderr = open(os.devnull, "w")
 
 import tkinter as tk
-from tkinter import colorchooser, messagebox, ttk
+from tkinter import messagebox, ttk
 from tkinter import font as tkfont
 
-APP_TITLE = "RTTS"
-APP_VERSION = "1.1.1"      # keep the same as AppVer in RTTS.iss
-USER_AGENT = "RTTS/" + APP_VERSION
-GITHUB_REPO = "RobloxTTS/RTTS"
+# This custom build (RPTTS) adds character voices (RVC), PyTorch voices and translation. It keeps its own settings
+# folder and updates only from its own GitHub releases, so an official RTTS update can't replace it and it never
+# touches the regular RTTS's settings.
+CUSTOM_BUILD = True
+APP_TITLE = "RPTTS" if CUSTOM_BUILD else "RTTS"
+APP_DESCRIPTION = "Roleplay Text-to-speech"
+APP_VERSION = "1.1.1"      # the original RTTS release this build is based on
+# RPTTS's own version: RPTTS.iss reads it (AppVersion, RPTTS-Setup-<version>.exe), and a GitHub release tagged
+# v<version> with that installer attached is what the updater offers. Bump it for every release.
+RPTTS_VERSION = "0.9.0"
+CURRENT_VERSION = RPTTS_VERSION if CUSTOM_BUILD else APP_VERSION
+USER_AGENT = ("RPTTS/" + RPTTS_VERSION) if CUSTOM_BUILD else ("RTTS/" + APP_VERSION)
+ORIGINAL_REPO_URL = "https://github.com/RobloxTTS/RTTS"     # the original project RPTTS is built on
+RPTTS_REPO = "RennySilence/RPTTS"
+GITHUB_REPO = RPTTS_REPO if CUSTOM_BUILD else "RobloxTTS/RTTS"
 REPO_URL = "https://github.com/" + GITHUB_REPO
 RELEASES_URL = REPO_URL + "/releases/latest"
-LATEST_RELEASE_API = "https://api.github.com/repos/%s/releases/latest" % GITHUB_REPO
+README_URL = REPO_URL + "#readme"
+# RPTTS_UPDATE_API (tests only) points the update check at another URL, e.g. a local server with a fake release
+LATEST_RELEASE_API = (os.environ.get("RPTTS_UPDATE_API")
+                      or "https://api.github.com/repos/%s/releases/latest" % GITHUB_REPO)
+SETUP_ASSET = re.compile(r"RPTTS-Setup-[\w.\-]+\.exe" if CUSTOM_BUILD else r"RTTS-Setup-[\w.\-]+\.exe")
 IS_WIN = sys.platform == "win32"
 FROZEN = bool(getattr(sys, "frozen", False))
 APP_DIR = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent
 MODEL_DIR = APP_DIR / "models"
-DATA_DIR = Path(os.environ.get("APPDATA") or Path.home()) / "RTTS"
+ORIGINAL_DATA_DIR = Path(os.environ.get("APPDATA") or Path.home()) / "RTTS"     # the regular RTTS's settings
+DATA_DIR = ORIGINAL_DATA_DIR.with_name("RTTS-Custom") if CUSTOM_BUILD else ORIGINAL_DATA_DIR
 SETTINGS_FILE = DATA_DIR / "settings.json"
+PROFILES_FILE = DATA_DIR / "character_profiles.json"   # saved character voice profiles (custom build)
 ERROR_LOG = DATA_DIR / "error.log"
 UPDATE_DIR = DATA_DIR / "updates"     # downloaded installers; cleared on the next start
 STATS_CHOICE_FILE = DATA_DIR / "voice_stats_choice.txt"   # written by the installer's "voice stats" tick
+# RPTTS: the installer's "Check GitHub for new versions" tick, left next to RPTTS.exe (RPTTS.iss). Read once on the
+# next start into the update_check setting, then deleted. Updates never write it, so they never change the choice.
+UPDATE_CHOICE_FILE = APP_DIR / "update_check_choice.txt"
 # Anonymous voice stats (opt-in, see README > Privacy), sent to PostHog. The project API key starts with "phc_"
 # (PostHog > Project settings); the host is https://us.i.posthog.com or https://eu.i.posthog.com, whichever the
 # project is in. While the key is empty, RTTS sends nothing even with the setting on.
-STATS_API_KEY = "phc_n5WxUgpG4SXEELokVELgR2TY4rLeVya9TuyAUePURW4z"
+# RPTTS collects no data at all: the original RTTS's key is left out of this build, so nothing can be sent.
+STATS_API_KEY = "" if CUSTOM_BUILD else "phc_n5WxUgpG4SXEELokVELgR2TY4rLeVya9TuyAUePURW4z"
 STATS_HOST = "https://us.i.posthog.com"
 
 # RTTS's own text in other languages lives in rtts_i18n.py, next to this file (PyInstaller bundles it).
 if not FROZEN and str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
+import rptts_ui  # noqa: E402
 from rtts_i18n import UI_FONTS, UI_LANGUAGES, set_ui_language, tr, windows_ui_language  # noqa: E402
+from rtts_rvc import CharacterVoice, Profiles, RVCError, find_index_file, guess_name, set_priority  # noqa: E402
+import rtts_stream  # noqa: E402
+import rtts_tts  # noqa: E402  (the PyTorch voice engines' worker processes)
+import rtts_tags  # noqa: E402  (what each engine does with chat tags: the Tags window)
+import rtts_diag  # noqa: E402  (optional session diagnostics: per-message timings, card / memory samples)
+import rtts_translate  # noqa: E402  ("Translate my speech": the translation worker's app side, the dictionary)
+import rtts_guard  # noqa: E402  (Resource Protection: warns when the graphics card stays overloaded)
 
 # Before the rename to RTTS this app kept its settings in a folder named after the old name.
 OLD_DATA_DIR = DATA_DIR.parent / "RobloxChatVoice"
@@ -80,6 +114,8 @@ OLD_DATA_DIR = DATA_DIR.parent / "RobloxChatVoice"
 
 def migrate_old_data():
     """One time: copy the settings from the old folder so the rename loses nothing."""
+    if CUSTOM_BUILD:
+        return
     try:
         if OLD_DATA_DIR.is_dir() and not DATA_DIR.exists():
             shutil.copytree(OLD_DATA_DIR, DATA_DIR)
@@ -87,7 +123,33 @@ def migrate_old_data():
         pass
 
 
+# Choices the original RTTS's settings must not carry into RPTTS: they were made for RTTS, so RPTTS asks again
+# (auto_update would install RPTTS updates without asking; voice_stats is never used here).
+NOT_IMPORTED = ("auto_update", "voice_stats", "update_check")
+
+
+def import_original_settings():
+    """Custom build, first start: start from a copy of the regular RTTS's settings.json (that file is only read),
+    without its update and statistics choices."""
+    if not CUSTOM_BUILD or SETTINGS_FILE.exists():
+        return
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        src = ORIGINAL_DATA_DIR / "settings.json"
+        if src.is_file():
+            with open(src, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                for key in NOT_IMPORTED:
+                    data.pop(key, None)
+                with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
+                    json.dump(data, f, indent=2)
+    except Exception:
+        pass
+
+
 migrate_old_data()
+import_original_settings()
 
 
 def forget_openai_key():
@@ -106,10 +168,10 @@ def forget_openai_key():
 forget_openai_key()
 
 
-def apply_installer_stats_choice():
-    """The installer's "voice stats" tick leaves a 1 / 0 file. Save it as the voice_stats setting, then delete it."""
+def apply_installer_choice(path, key):
+    """An installer tick leaves a 1 / 0 file. Save it as the setting `key`, then delete the file."""
     try:
-        choice = STATS_CHOICE_FILE.read_text(encoding="utf-8").strip() == "1"
+        choice = path.read_text(encoding="utf-8").strip() == "1"
     except Exception:
         return
     data = {}
@@ -120,17 +182,25 @@ def apply_installer_stats_choice():
             data = loaded
     except Exception:
         pass
-    data["voice_stats"] = choice
+    data[key] = choice
     try:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
-        STATS_CHOICE_FILE.unlink()
+        path.unlink()
     except Exception:
         pass
 
 
+def apply_installer_stats_choice():
+    """The installer's "voice stats" tick (the original RTTS only: RPTTS sends no statistics)."""
+    if not CUSTOM_BUILD:
+        apply_installer_choice(STATS_CHOICE_FILE, "voice_stats")
+
+
 apply_installer_stats_choice()
+if CUSTOM_BUILD:
+    apply_installer_choice(UPDATE_CHOICE_FILE, "update_check")     # RPTTS.iss: "Check GitHub for new versions"
 
 BASE_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
 PIPER_URL = "https://huggingface.co/rhasspy/piper-voices/resolve/main/"
@@ -180,6 +250,125 @@ ORPHEUS_VOICES = [
     ("zoe", "Zoe (female)"), ("leo", "Leo (male)"), ("dan", "Dan (male)"), ("zac", "Zac (male)"),
 ]
 
+# RTTS Custom: voice engines that need PyTorch (Chatterbox, Pocket TTS, Qwen3-TTS). Each runs in a worker process
+# with its own Python environment (rtts_tts.py, tts_worker\, setup_engines.ps1), and only the one that is picked is
+# loaded. Their files come from Hugging Face, every URL pinned to one commit and checked by size and SHA-256.
+HF_URL = "https://huggingface.co/%s/resolve/%s/%s"
+
+
+def hf_files(repo, rev, items):
+    """remote() entries for files of one Hugging Face repo at one commit. items: (name under models\\, path in the
+    repo, size, sha256)."""
+    return [remote(name, HF_URL % (repo, rev, path), size, sha) for name, path, size, sha in items]
+
+
+_CBT = ("ResembleAI/chatterbox-turbo", "749d1c1a46eb10492095d68fbcf55691ccf137cd")
+CHATTERBOX_COMMON = hf_files(*_CBT, [      # shared by Turbo and Nano (the voice encoder also by the standard model)
+    ("chatterbox-common/ve.safetensors", "ve.safetensors", 5695784,
+     "f0921cab452fa278bc25cd23ffd59d36f816d7dc5181dd1bef9751a7fb61f63c"),
+    ("chatterbox-common/s3gen_meanflow.safetensors", "s3gen_meanflow.safetensors", 1064875036,
+     "d65cb687a2ed581ee6cc297e919ffefa63386944f42364ae13b78a594945514f"),
+    ("chatterbox-common/conds.pt", "conds.pt", 169454,
+     "b1852099306fd6a7814eb9d0bd10186caba7249596cc23868f78a0eefbfa5033"),
+    ("chatterbox-common/added_tokens.json", "added_tokens.json", 418,
+     "72e4ab6acb0d9309ac3df4b526ae5fd80a2da5bc5ab7bb02d85096a374f69193"),
+    ("chatterbox-common/merges.txt", "merges.txt", 456318,
+     "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5"),
+    ("chatterbox-common/special_tokens_map.json", "special_tokens_map.json", 470,
+     "92ba8063bf40aa163eadebbfe0de07c2aebe44cf0d4a9e8726580b0781fd2640"),
+    ("chatterbox-common/tokenizer_config.json", "tokenizer_config.json", 3878,
+     "bca16a2ac1ddbd78b8d6228f0031884cc74b6ea54b967d6f6d2ebae9ccde23e6"),
+    ("chatterbox-common/vocab.json", "vocab.json", 999186,
+     "f6bd25a65e4e63ca31360e9fb11c7e4f9a391a78385d640acd814092dd6eee4f")])
+CHATTERBOX_TURBO = hf_files(*_CBT, [("chatterbox-turbo/t3_turbo_v1.safetensors", "t3_turbo_v1.safetensors",
+                                     1915480052, "fcf1f8c1d651bb7e3acd69ee5be269b4ac10c02980b7708213d598bc9f7cdf87")])
+CHATTERBOX_NANO = hf_files("ResembleAI/chatterbox-nano", "71ccd1d0081b430592cea481f4307e764e07bc64", [
+    ("chatterbox-nano/t3_nano_v1.safetensors", "t3_nano_v1.safetensors", 869899204,
+     "72b110185087d945dbdf54dee4e333848e1811bdd5fd6cb16ceb8da50006f0c9")])
+CHATTERBOX_STANDARD = hf_files("ResembleAI/chatterbox", "5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18", [
+    ("chatterbox/t3_cfg.safetensors", "t3_cfg.safetensors", 2129653744,
+     "914cb1696f47527fe8852ca8f1fe1fa63cb34f76f9c715e84e067b744dd0da81"),
+    ("chatterbox/s3gen.safetensors", "s3gen.safetensors", 1056484620,
+     "2b78103c654207393955e4900aac14a12de8ef25f4b09424f1ef91941f161d4e"),
+    ("chatterbox/tokenizer.json", "tokenizer.json", 25470,
+     "d71e3a44eabb1784df9a68e9f95b251ecbf1a7af6a9f50835856b2ca9d8c14a5"),
+    ("chatterbox/conds.pt", "conds.pt", 107374,
+     "6552d70568833628ba019c6b03459e77fe71ca197d5c560cef9411bee9d87f4e")])
+CHATTERBOX_VOICES = [("default", "Default (female)", "en")]
+
+_PK = ("kyutai/pocket-tts-without-voice-cloning", "a7056f505a4a8ca72d8b5fb1440071d6f1a35739")
+# Pocket TTS's built-in voices: Kyutai's precomputed voice states (CC BY 4.0 / CC0 sources, see
+# tts_worker\THIRD_PARTY_NOTICES.md). (id, label, file size, sha256)
+POCKET_VOICE_FILES = [
+    ("alba", "Alba (female)", 6244152, "5850f417028fb2bf6de31e5e395e56ee7a21ac0e52ef31aebd4a6a2847d72e9c"),
+    ("anna", "Anna (female)", 7620408, "626a19a37e3cbf5cac1e6893748c3f0dd2081b26b1ce787ae0deb42cb1ddb7f6"),
+    ("azelma", "Azelma (female)", 7178040, "3073cbb90cd659fbfe15aa38449ddd4588c6d6c1a1de64fa36422bbb95f96b4e"),
+    ("eponine", "Eponine (female)", 6932280, "ea923ff050147966af1c7ebd0978fd16f099ead813dfcd1fd2f927d709307f50"),
+    ("eve", "Eve (female)", 6145848, "4444e6c2671a068ce385bba95fa6dd079e6432e51979ad1bfccd48d618363412"),
+    ("fantine", "Fantine (female)", 6440760, "2c3cde0d2324a9bf4d77dc28f9bfb9fe78e8e1f8c29a412f035fb4855b09fda3"),
+    ("jane", "Jane (female)", 7325496, "f802b7b0ce91578dc5448e1cdf4827695e64a34cc6b2f95989dc335082522887"),
+    ("mary", "Mary (female)", 5949240, "fc75f7c7cefa8c0b1957ac564037dfaac053dd067ceeffff27982f87314b5a35"),
+    ("vera", "Vera (female)", 6686520, "fe136ebb9c88b65803e73ab8fc04fcc7faaa5aa790559bdab3d2382826eea44a"),
+    ("caro_davy", "Caro (female)", 5064504, "90309a130521328aa79f33b5ccc6008ba26163f621967455c0ed5c7b9e2854fd"),
+    ("cosette", "Cosette (female)", 6244152, "5f0a7ce2562a9320f026bd0694c8cc18f14e8140795f46e08eddb4f1fd410aed"),
+    ("charles", "Charles (male)", 6195000, "007c66f069aa3a564139974e5d4e1e1902ae95d91e76963bee64f4309a75cf8f"),
+    ("george", "George (male)", 5900088, "566330f66e20f95efd4fbea1e399e26dd84cf8e3ab1606e0114604e473dbc9fd"),
+    ("michael", "Michael (male)", 7128888, "9f6538650ed3b664ab847d05244f51f04db22ce7ea00e2b285f51d91d6308ce0"),
+    ("paul", "Paul (male)", 6833976, "940ebd4c051aec0a9f7802f5ba36f3265be68029f5ae01c4b1322d50cfb4e03d"),
+    ("javert", "Javert (male)", 6145848, "2bfe465c053195e9650cbdee889de3c941971ced3f2c69f71ad3e91cde202948"),
+    ("marius", "Marius (male)", 6244152, "05621a1fa88bfe110063dd6fd206d0262891e374a36a04edc309317e961f14c9"),
+    ("jean", "Jean (male)", 6096696, "61a8e5b72bdffc69d58b6dc070e0b2e46ad9fc70c420916ab19f40fe111287ec"),
+    ("bill_boerst", "Bill (male)", 6539064, "a4510681c5ca6ac978b9fee83fc8a0d6569f7627b380caab0c5d23c53e4c0607"),
+    ("peter_yearsley", "Peter (male)", 3639088, "f0eb3f23bb8e2ce5203a27ee4369ebeba07eda564cecebd84ccbdb4d9507cbca"),
+    ("stuart_bell", "Stuart (male)", 5064504, "5f1131db588c711127179a65f9eaaeb23b1ff0f5d460352e066c447858abdeb8"),
+]
+POCKET_FILES = hf_files(*_PK, [
+    ("pocket-tts/english/model.safetensors", "languages/english/model.safetensors", 219029196,
+     "4c56cbd171c63e8a26ea61f5d48b8a0cd8f3c51f4652c0ab9a19bfcced8c931d")]) + hf_files(
+    "kyutai/pocket-tts-without-voice-cloning", "00eac05ed3d16bdc3f6b5d598874019c34a89214", [
+        ("pocket-tts/english/tokenizer.json", "languages/english/tokenizer.json", 245020,
+         "f498428e1eafee50492f7be13dc9bfafcfc12e508cd0eb1b01c92ecd5d8c6687")]) + hf_files(*_PK, [
+    ("pocket-tts/english/embeddings/%s.safetensors" % v, "languages/english/embeddings/%s.safetensors" % v, size, sha)
+    for v, _label, size, sha in POCKET_VOICE_FILES])
+POCKET_VOICES = [(v, label, "en") for v, label, _size, _sha in POCKET_VOICE_FILES]
+
+_Q06 = ("Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice", "85e237c12c027371202489a0ec509ded67b5e4b5")
+_Q17 = ("Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice", "0c0e3051f131929182e2c023b9537f8b1c68adfe")
+QWEN_TOKENIZER = hf_files(*_Q06, [         # the speech tokenizer both sizes use (hard-linked into each model folder)
+    ("qwen3-tts-tokenizer/config.json", "speech_tokenizer/config.json", 2336,
+     "ee65bb901c876664ab8707c487157aa1a6ee57c65969b28fb5ec9dc211e68167"),
+    ("qwen3-tts-tokenizer/configuration.json", "speech_tokenizer/configuration.json", 76,
+     "6bc26d64eb5024b4d1dab5a52371958b429256d6c9d59787f1f5294a54e0cebd"),
+    ("qwen3-tts-tokenizer/model.safetensors", "speech_tokenizer/model.safetensors", 682293092,
+     "836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258"),
+    ("qwen3-tts-tokenizer/preprocessor_config.json", "speech_tokenizer/preprocessor_config.json", 234,
+     "fcb3805e597e786d4067706e602f6688524640f8d3396790e2e09b5942fcbdfb")])
+_QWEN_TEXT = [("generation_config.json", 245, "f1b90b4513f3b34c62851049e2492d7b4c5940daf1276f89c82b8ef04127f3aa"),
+              ("merges.txt", 1671839, "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3"),
+              ("preprocessor_config.json", 127, "efdde1022ea9d76928bf7a9cd53139138f5ba2e466e837f08f6105ab1af1c119"),
+              ("tokenizer_config.json", 7344, "dc3c31c3bdaedd5016382bb3cbe07323026775ad51f5a4fb564505992ae4a670"),
+              ("vocab.json", 2776833, "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910")]
+QWEN_06B = hf_files(*_Q06, [
+    ("qwen3-tts-0.6b/config.json", "config.json", 4908,
+     "81aca2b6fac304944d8acf345272d8a9a727d5fc2e2e66b222ab4729340c7455"),
+    ("qwen3-tts-0.6b/model.safetensors", "model.safetensors", 1811626576,
+     "bc3c7e785eb961179c25450d1acff03f839e0002f2f3a5aeb67b5735c0fa2adb")] + [
+    ("qwen3-tts-0.6b/" + n, n, size, sha) for n, size, sha in _QWEN_TEXT]) + QWEN_TOKENIZER
+QWEN_17B = hf_files(*_Q17, [
+    ("qwen3-tts-1.7b/config.json", "config.json", 4908,
+     "17a07f527a1c25ea30b4e023a184482a23d3e279d697b1dc81b1bde498d29cf9"),
+    ("qwen3-tts-1.7b/model.safetensors", "model.safetensors", 3833402552,
+     "38b1d5971bdbd982b561cccec982669a53b0537c3cf5e9bd4778ed07bb2f5137")] + [
+    ("qwen3-tts-1.7b/" + n, n, size, sha) for n, size, sha in _QWEN_TEXT]) + QWEN_TOKENIZER
+# Qwen3-TTS's nine speakers each speak every language it knows; a voice id is "<language>/<speaker>". Native
+# English speakers first. (Qwen3-TTS also speaks Italian and Korean, which RTTS doesn't list; Japanese is listed
+# since session 6, for "Translate my speech".)
+QWEN_SPEAKERS = [("ryan", "Ryan (male)"), ("aiden", "Aiden (male)"), ("vivian", "Vivian (female)"),
+                 ("serena", "Serena (female)"), ("ono_anna", "Ono Anna (female)"), ("sohee", "Sohee (female)"),
+                 ("uncle_fu", "Uncle Fu (male)"), ("dylan", "Dylan (male)"), ("eric", "Eric (male)")]
+QWEN_VOICES = [("%s/%s" % (lang, s), label, lang) for lang in ("en", "es", "fr", "pt", "de", "ru", "zh", "ja")
+               for s, label in QWEN_SPEAKERS]
+
 LARGE_MARK = "⚡"          # shown next to models with 1B+ parameters
 
 
@@ -195,6 +384,7 @@ def piper_files(path, mb, sha=None):
 LANGUAGES = [
     ("en", "English"), ("es", "Español"), ("fr", "Français"), ("pt", "Português (Brasil)"), ("de", "Deutsch"),
     ("hi", "हिन्दी"), ("ru", "Русский"), ("ar", "العربية"), ("zh", "中文 (普通话)"),
+    ("ja", "日本語"),          # RTTS Custom (session 6): Qwen3-TTS's Japanese, for "Translate my speech"
 ]
 LANGUAGE_NAMES = dict(LANGUAGES)
 DEFAULT_LANGUAGE = "en"
@@ -204,6 +394,8 @@ DEFAULT_LANGUAGE = "en"
 LANGUAGE_TIPS = {
     "zh": "Chinese typed with an input method (like Pinyin) can't be read: RTTS only sees the Latin letters you "
           "press. Paste your message into the chat with Ctrl+V instead.",
+    "ja": "Japanese typed with an input method can't be read: RTTS only sees the Latin letters you press. Type in "
+          "English with \"Translate my speech\" on, or paste your message into the chat with Ctrl+V.",
 }
 
 # espeak-ng voices: (voice name, label, language). "+m3" / "+f3" are its built-in male / female variants.
@@ -221,8 +413,11 @@ ESPEAK_VOICES = [
     ("es+m3", "Male (Spain)", "es"),
     ("es+f3", "Female (Spain)", "es"),
 ]
-for _code, _voice in (("fr", "fr"), ("pt", "pt-br"), ("de", "de"), ("hi", "hi"), ("ru", "ru"), ("zh", "cmn")):
+for _code, _voice in (("fr", "fr"), ("pt", "pt-br"), ("de", "de"), ("hi", "hi"), ("ru", "ru"), ("zh", "cmn"),
+                      ("pl", "pl")):
     ESPEAK_VOICES += [(_voice, "Classic", _code), (_voice + "+m3", "Male", _code), (_voice + "+f3", "Female", _code)]
+# (RTTS Custom, session 8: Polish isn't a Voice > Language, so its eSpeak voices are never listed; they speak messages
+# translated into Polish when eSpeak is the voice, see translated_voice)
 
 # The model list, from the lightest / most robotic to the heaviest / most natural.
 #   kind  : which engine runs it        where : "local" (every model runs on this PC)
@@ -300,6 +495,40 @@ CATALOG = [
     dict(id="kokoro-best", name="Kokoro Best", kind="kokoro", where="local", params="82M params",
          note="Very natural, best local quality. Incl. 28 MB voice pack.",
          files=[KOKORO_VOICES, KOKORO_BEST]),
+    # RTTS Custom: PyTorch voice engines, each in its own worker process and environment (rtts_tts.py). "folder" is
+    # the model's folder in models\, "dirs" more folders it reads (options for the worker), "device" where it runs.
+    dict(id="pocket-tts", name="Pocket TTS", kind="worker", engine="pocket", folder="pocket-tts", device="cpu",
+         where="local", params="100M params", files=POCKET_FILES, voices=POCKET_VOICES,
+         note="Kyutai's quick voice, made for the processor. Speaks while it is made. Speed has no effect."),
+    dict(id="chatterbox-nano", name="Chatterbox Nano", kind="worker", engine="chatterbox", variant="nano",
+         folder="chatterbox-nano", dirs={"common_dir": "chatterbox-common"}, device="auto", where="local",
+         params="110M params", files=CHATTERBOX_COMMON + CHATTERBOX_NANO, voices=CHATTERBOX_VOICES,
+         note="Expressive. Knows [laugh] [sigh] [whispering] [angry] ... Graphics card recommended."),
+    dict(id="chatterbox-turbo", name="Chatterbox Turbo", kind="worker", engine="chatterbox", variant="turbo",
+         folder="chatterbox-turbo", dirs={"common_dir": "chatterbox-common"}, device="auto", where="local",
+         params="350M params", files=CHATTERBOX_COMMON + CHATTERBOX_TURBO, voices=CHATTERBOX_VOICES,
+         note="Very expressive. Knows [laugh] [sigh] [whispering] [angry] ... Graphics card recommended."),
+    dict(id="chatterbox", name="Chatterbox", kind="worker", engine="chatterbox", variant="standard",
+         folder="chatterbox", dirs={"common_dir": "chatterbox-common"}, device="auto", where="local",
+         params="500M params", files=CHATTERBOX_COMMON[:1] + CHATTERBOX_STANDARD, voices=CHATTERBOX_VOICES,
+         note="Resemble AI's original Chatterbox. Natural, slower. Needs an NVIDIA graphics card."),
+    dict(id="qwen3-0.6b", name="Qwen3-TTS 0.6B", kind="worker", engine="qwen3", variant="0.6b",
+         folder="qwen3-tts-0.6b", dirs={"tokenizer_dir": "qwen3-tts-tokenizer"}, device="cuda", where="local",
+         params="0.6B params", files=QWEN_06B, voices=QWEN_VOICES,
+         note="Natural, 7 languages, speaks while it is made. Needs an NVIDIA graphics card."),
+    dict(id="qwen3-1.7b", name="Qwen3-TTS 1.7B", kind="worker", engine="qwen3", variant="1.7b",
+         folder="qwen3-tts-1.7b", dirs={"tokenizer_dir": "qwen3-tts-tokenizer"}, device="cuda", where="local",
+         params="1.7B params", params_b=1.7, files=QWEN_17B, voices=QWEN_VOICES,
+         note="%s Large model. Most natural Qwen voice; tags like <laugh> set its mood. NVIDIA card needed."
+              % LARGE_MARK),
+    # RTTS Custom (experimental): the same 1.7B model with 8-bit weights made at load time (tts_worker/engines/
+    # int8.py; the model files are unchanged). Needs the kernel built by tts_worker/kernels/build_kernels.py;
+    # without it the worker loads the normal weights and logs why.
+    dict(id="qwen3-1.7b-int8", name="Qwen3-TTS 1.7B int8", kind="worker", engine="qwen3", variant="1.7b",
+         folder="qwen3-tts-1.7b", dirs={"tokenizer_dir": "qwen3-tts-tokenizer"}, device="cuda", where="local",
+         params="1.7B params", params_b=1.7, files=QWEN_17B, voices=QWEN_VOICES, options={"weights": "int8"},
+         note="%s Experimental: Qwen3-TTS 1.7B with 8-bit weights, about 1 GB less video memory and faster. "
+              "NVIDIA card needed." % LARGE_MARK),
     dict(id="orpheus", name="Orpheus", kind="orpheus", where="local", params="3B params", params_b=3.0,
          voices=ORPHEUS_VOICES,
          note="%s Large model. Most realistic local voice. Speed slider has no effect." % LARGE_MARK),
@@ -317,6 +546,8 @@ def entry_mb(e):
         return int(round(max(v[2][0].approx for v in e["voices"]) / 1e6))
     if e["kind"] == "orpheus":
         return int(round(sum(r.size for r in ORPHEUS_FILES) / 1e6))
+    if e["kind"] == "worker":
+        return int(round(sum(r.size for r in e["files"]) / 1e6))
     return 0
 
 
@@ -343,6 +574,10 @@ def voice_language(e, voice_id):
         return next((v[3] for v in e["voices"] if v[0] == voice_id), "en")
     if e["kind"] == "espeak":
         return next((v[2] for v in ESPEAK_VOICES if v[0] == voice_id), "en")
+    if e["kind"] == "worker":
+        # a voice the catalog doesn't list (made locally): Qwen3-TTS ids say their language ("es/turbo")
+        return next((v[2] for v in e["voices"] if v[0] == voice_id),
+                    voice_id.split("/", 1)[0] if "/" in voice_id else "en")
     return "en"                              # Orpheus speaks English only
 
 
@@ -356,6 +591,8 @@ def catalog_voices(e, lang=None):
         pairs = [(v[0], v[1]) for v in ESPEAK_VOICES]
     elif e["kind"] == "orpheus":
         pairs = list(ORPHEUS_VOICES)
+    elif e["kind"] == "worker":
+        pairs = [(v[0], v[1]) for v in e["voices"]]
     else:
         pairs = [(v, v.capitalize()) for v in e["voices"]]
     if lang is not None:
@@ -366,6 +603,57 @@ def catalog_voices(e, lang=None):
 def models_for(lang):
     """The catalog entries that have at least one voice in `lang`, in catalog order."""
     return [e for e in CATALOG if catalog_voices(e, lang)]
+
+
+def translated_voice(engine, voice, lang):
+    """RTTS Custom (session 8): how the picked voice speaks a message translated into `lang` (Voice > Into, which
+    doesn't have to be the voice's own language). Returns (voice id, the TTS worker's "language" option or None).
+
+    A model that speaks `lang` keeps the picked speaker and gets that language's own conditioning: Qwen3-TTS
+    "en/vivian" -> "ja/vivian" (what translating into the voice's own language always did), eSpeak "en-us+f3" ->
+    "pl+f3". A model that doesn't is given the text to try (experimental pronunciation) with the voice as it is,
+    except Qwen3-TTS (engine info "auto_language"), which reads it with the same speaker's English setting: measured
+    on Polish (benchmarks/checks/polish_probe.py), English conditioning came out nearer Polish pronunciation and
+    steadier than Qwen's automatic language mode or a Japanese voice's own setting (that one run-on, slower speech).
+    RTTS_UNSUPPORTED_LANGUAGE=auto (or =voice) tries the others. The model, the voice picked in the menu and the
+    character voice never change. (A module function, not an App method: benchmarks/e2e.py's stand-in app copies
+    the methods that call it.)"""
+    ids = getattr(engine, "voice_ids", ()) or ()
+    info = getattr(engine, "info", None) or {}
+    if "/" in voice:                                  # Qwen3-TTS: "<language>/<speaker>"
+        own, speaker = voice.split("/", 1)
+        if own == lang:
+            return voice, None
+        if lang + "/" + speaker in ids:
+            return lang + "/" + speaker, None
+    elif isinstance(engine, ESpeakEngine):
+        own = next((v[2] for v in ESPEAK_VOICES if v[0] == voice), None)
+        base = next((v[0] for v in ESPEAK_VOICES if v[2] == lang and "+" not in v[0]), None)
+        if own == lang or base is None:
+            return voice, None
+        variant = voice.partition("+")[2]
+        cand = base + "+" + variant if variant else base
+        return (cand if cand in ids else base), None
+    if not info.get("auto_language"):
+        return voice, None
+    if lang in (info.get("languages") or ()):         # (a voice without that language's id: by the option)
+        return voice, lang
+    how = (os.environ.get("RTTS_UNSUPPORTED_LANGUAGE") or "en").strip().lower()
+    if how == "voice":
+        return voice, None
+    if how == "auto":
+        return voice, "auto"
+    if "/" in voice:                                  # the same speaker's English setting, as an English voice
+        if voice.split("/", 1)[0] == "en":
+            return voice, None
+        if "en/" + voice.split("/", 1)[1] in ids:
+            return "en/" + voice.split("/", 1)[1], None
+    return voice, "en"
+
+
+def speaks_language(entry, lang):
+    """The catalog entry has a voice of its own in `lang` (else a message translated into it is experimental)."""
+    return bool(catalog_voices(entry, lang))
 
 
 def entry_files(e, voice):
@@ -379,6 +667,8 @@ def entry_files(e, voice):
         return list(e["voices"][0][2])
     if e["kind"] == "orpheus":
         return list(ORPHEUS_FILES)
+    if e["kind"] == "worker":
+        return list(e["files"])
     return []
 
 
@@ -411,6 +701,9 @@ MAX_CHAT_CHARS = 200          # Roblox's own chat limit
 CAPTURE_TIMEOUT = 90          # seconds, same as the original app
 LEAD_SILENCE = 0.15           # seconds of silence before the voice
 TAIL_SILENCE = 0.35           # seconds of silence after the voice
+ENGINE_RELEASE_WAIT = 15      # RTTS Custom: a model switch lets the message being made finish for this long
+UI_STALL_DUMP_S = 15          # RTTS Custom: the window not answering this long writes every thread's stack to a log
+CANCEL_FADE_S = 0.03          # RTTS Custom: a stopped message fades out over this long instead of cutting off
 CHUNK_FRAMES = 1024
 
 DEFAULTS = {
@@ -428,19 +721,72 @@ DEFAULTS = {
     "slash_typed": False,
     "skip_emojis": False,
     "auto_update": False,      # install new versions without asking (Settings > About and updates)
+    "update_check": True,      # RPTTS: ask GitHub for a newer release when the installed app starts (installer tick
+                               # or Settings > About and updates; never from source)
     "voice_stats": False,      # send which voice is used, nothing else (opt-in; installer tick or Settings)
-    "theme": "classic",        # a THEMES key, "system" (Classic or Midnight to match Windows) or "custom"
-    "custom_accent": "#F3242F",   # the Custom theme: its colour, on a light or dark base
-    "custom_base": "light",
+    "theme": "midnight",        # a THEMES key, "system" (Classic or Midnight to match Windows) or "custom"
+    "custom_accent": "#61E4C4",   # the Custom theme: its colour, on a light or dark base
+    "custom_base": "dark",
     "topmost": False,
     "start_key": "f6",         # Start / Stop hotkeys (pynput key names), set in Settings > Keybinds
     "stop_key": "f7",
+    # Character voice (RVC, custom build): the imported voice ("" = off) and how it is applied
+    "rvc_voice": "",
+    "rvc_pitch": 0,            # semitones, -24..24
+    "rvc_index": 75,           # index strength, 0..100 %
+    "rvc_protect": 33,         # consonant / breath protection, 0..50 (RVC's 0.00..0.50)
+    "rvc_profile": "",         # the character profile picked last
+    "rvc_device": "auto",      # auto (graphics card if it works, else processor), cuda or cpu
+    "rvc_streaming": True,     # Orpheus + a character voice: speak while it is being made (False = the whole message first)
+    "perf_preset": "auto",     # speed preset: auto, performance, balanced or gaming (see rtts_stream)
+    "diagnostics": False,      # RTTS Custom: record per-message timings and card / memory samples (rtts_diag;
+                               # never the chat text). Also on for one run with --diagnostics or RTTS_DIAGNOSTICS=1
+    "translate": False,        # RTTS Custom (session 6): "Translate my speech" (English -> the voice's language)
+    "translate_to": "voice",   # ... (session 8) Into: "voice" (the voice's language, as before) or a language code
+    "tone": "off",             # RTTS Custom (session 7): Voice Options > Tone, a TONE_CHOICES key (Qwen3-TTS 1.7B)
+    "guard": True,             # RTTS Custom (session 7): Resource Protection (Settings > General): warn when the
+                               # graphics card is overloaded (rtts_guard)
 }
+# RTTS Custom (session 7): the speaking tone. Sent with every message as the request's "tone" option to the models that
+# take a style instruction (tts_worker/engines/qwen3_engine.py TONES has the instructions); never part of the text, so
+# never typed into chat, translated or read out. A style tag in the message keeps its own instruction for its words.
+TONE_CHOICES = [("off", "Off"), ("plain", "Plain"), ("soft", "Soft-spoken"), ("serious", "Serious"),
+                ("nonchalant", "Nonchalant"), ("flat", "Flat"), ("playful", "Playful"),
+                ("authoritative", "Authoritative")]
+TONE_MODELS = {"qwen3-1.7b", "qwen3-1.7b-int8"}    # (the 0.6B model takes no instructions)
+# RTTS Custom: diagnostics for this run only (not saved), from the command line or the environment
+DIAG_FORCED = "--diagnostics" in sys.argv or os.environ.get("RTTS_DIAGNOSTICS") == "1"
+DIAG_DIR = DATA_DIR / "diagnostics"
 
-# The look: retro desktop windows (raised grey buttons, sunken white fields, etched group boxes) in
-# Space Mono, which ships with RTTS in assets/fonts (SIL Open Font License, see assets/fonts/OFL.txt).
+
+def git_commit():
+    """The source build's commit (short hash, branch), read from .git without running git: for diagnostics."""
+    try:
+        git = APP_DIR / ".git"
+        head = (git / "HEAD").read_text("utf-8").strip()
+        if not head.startswith("ref:"):
+            return head[:9]
+        ref = head[4:].strip()
+        f = git / ref
+        if f.is_file():
+            return "%s (%s)" % (f.read_text("utf-8").strip()[:9], ref.rsplit("/", 1)[-1])
+        for line in (git / "packed-refs").read_text("utf-8").splitlines():
+            if line.endswith(" " + ref):
+                return "%s (%s)" % (line[:9], ref.rsplit("/", 1)[-1])
+    except Exception:
+        pass
+    return ""
+
+
+def error_text(e):
+    """An exception for the diagnostics file without anything quoted from a message (quoted parts become '...')."""
+    return ("%s: %s" % (e.__class__.__name__, re.sub(r"(['\"]).*?\1", "'...'", str(e))))[:160]
+RVC_DEVICES = [("auto", "Automatic (GPU when possible)"), ("cuda", "Graphics card (NVIDIA CUDA)"),
+               ("cpu", "Processor (slower)")]
+
+# Use Windows UI typography. The original bundled fonts remain available to older views.
 FONT_FILES = ("SpaceMono-Regular.ttf", "SpaceMono-Bold.ttf")
-UI_FAMILY = "Space Mono"           # main() falls back to Consolas if the bundled font can't be loaded
+UI_FAMILY = "Segoe UI"
 FONT_SIZE = 9
 
 
@@ -463,12 +809,12 @@ def _theme(name, dark, face, hot, text, hint, heading, field, light, light2, sha
 
 
 THEMES = {
-    "classic": _theme("Classic", False, "#C0C0C0", "#CCCCCC", "#000000", "#333333", "#8E0E16", "#FFFFFF",
-                      "#FFFFFF", "#DFDFDF", "#808080", "#000000", "#F3242F", "#7A0A12",
-                      "#0F5A1E", "#6B3A00", "#8E0E16"),
-    "midnight": _theme("Midnight", True, "#2A2D36", "#353945", "#F0F0F0", "#B3B7C2", "#FF7A82", "#14161C",
-                       "#4E5361", "#3B3F4B", "#17191F", "#000000", "#F3242F", "#7A0A12",
-                       "#6FCF7F", "#F0B050", "#FF7B72"),
+    "classic": _theme("Classic", False, "#F4F7FB", "#DDE7F1", "#172538", "#526479", "#006854", "#FFFFFF",
+                      "#FFFFFF", "#E4EAF1", "#B6C4D2", "#96A9BC", "#007D69", "#006854",
+                      "#116637", "#834600", "#AD233A"),
+    "midnight": _theme("Midnight", True, "#151C29", "#334355", "#F2F6FC", "#AABBD0", "#61E4C4", "#202C3D",
+                       "#405064", "#293649", "#415168", "#35455B", "#61E4C4", "#157963",
+                       "#7DE5AD", "#FFCA80", "#FF979F"),
     "ocean": _theme("Ocean", False, "#C0C0C0", "#CCCCCC", "#000000", "#333333", "#00006E", "#FFFFFF",
                     "#FFFFFF", "#DFDFDF", "#808080", "#000000", "#1084D0", "#000080",
                     "#0F5A1E", "#6B3A00", "#8E0E16"),
@@ -485,7 +831,7 @@ THEMES = {
                     "#4A3D24", "#372D1A", "#0A0805", "#000000", "#E89B12", "#7A4A00",
                     "#9BE07A", "#FFC861", "#FF8A6E"),
 }
-DEFAULT_THEME = "classic"
+DEFAULT_THEME = "midnight"
 LEGACY_THEMES = {"light": "classic", "dark": "midnight"}     # the 1.0 Light / Dark choices
 THEME_TILES = list(THEMES) + ["system", "custom"]            # the order of the tiles in Settings > Appearance
 HEX_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
@@ -589,16 +935,18 @@ def log_error(text):
     try:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         with open(ERROR_LOG, "a", encoding="utf-8") as f:
-            f.write("[%s] RTTS %s\n%s\n\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), APP_VERSION, text))
+            f.write("[%s] %s %s\n%s\n\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), APP_TITLE, CURRENT_VERSION, text))
     except Exception:
         pass
 
 
 # --------------------------------------------------------------------------
-#  Third-party libraries (installed by installer.bat)
+#  Third-party libraries (from source: setup_rvc.ps1 installs requirements-app.txt into .venv; the exe bundles them)
 # --------------------------------------------------------------------------
 try:
     import numpy as np
+    if FROZEN:      # the installer packs PortAudio without its ASIO build, which this variable would make it look for
+        os.environ.pop("SD_ENABLE_ASIO", None)
     import sounddevice as sd
     from pynput import keyboard, mouse
 except Exception as _exc:  # pragma: no cover - only hit on a broken install
@@ -606,7 +954,8 @@ except Exception as _exc:  # pragma: no cover - only hit on a broken install
     _r.withdraw()
     messagebox.showerror(
         APP_TITLE,
-        "A required component is missing:\n\n%s\n\nRun installer.bat again." % _exc,
+        "A required component is missing:\n\n%s\n\n%s" % (_exc, "Run the RPTTS installer again." if FROZEN
+                                                             else "Run setup_rvc.ps1 again."),
     )
     raise SystemExit(1)
 
@@ -984,6 +1333,7 @@ class DownloadCancelled(Exception):
 
 
 def download_file(url, dest, expected_size, expected_sha, progress):
+    Path(dest).parent.mkdir(parents=True, exist_ok=True)      # the PyTorch voices keep their files in sub-folders
     part = Path(str(dest) + ".part")
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
@@ -1013,8 +1363,10 @@ def download_file(url, dest, expected_size, expected_sha, progress):
 
 
 def unpack_marker(r):
-    """Written into the folder once a .zip download has been fully unpacked there."""
-    return MODEL_DIR / r.unpack / (r.name + ".ok")
+    """Written into the folder once a .zip download has been fully unpacked there. (The file name only: a .zip
+    kept in a sub-folder of models\\, like the translation models', would otherwise point into a folder that
+    doesn't exist.)"""
+    return MODEL_DIR / r.unpack / (Path(r.name).name + ".ok")
 
 
 def unpack_zip(r):
@@ -1159,7 +1511,8 @@ def resample_linear(audio, sr_from, sr_to):
 
 
 # --------------------------------------------------------------------------
-#  Updates (checked against this repo's latest GitHub release every time RTTS starts)
+#  Updates (checked against this repo's latest GitHub release every time RTTS starts; RPTTS: RPTTS_REPO's releases,
+#  only in the installed exe and only while Settings > "Check for updates when RPTTS starts" is on)
 # --------------------------------------------------------------------------
 def version_tuple(v):
     """'v1.2.3' / '1.2.3' -> (1, 2, 3), so versions compare as numbers."""
@@ -1179,9 +1532,11 @@ def fetch_latest_release():
         raise
     asset = None
     for a in data.get("assets") or ():
-        if re.fullmatch(r"RTTS-Setup-[\w.\-]+\.exe", a.get("name") or ""):
+        if SETUP_ASSET.fullmatch(a.get("name") or ""):
             digest = a.get("digest") or ""
-            sha = digest[7:] if digest.startswith("sha256:") else None
+            sha = digest[7:].lower() if digest.startswith("sha256:") else None
+            if CUSTOM_BUILD and not (sha and re.fullmatch(r"[0-9a-f]{64}", sha)):
+                break             # RPTTS only runs an installer it can check: without GitHub's SHA-256, show the page
             asset = (a["name"], a["browser_download_url"], int(a.get("size") or 0), sha)
             break
     return {"version": (data.get("tag_name") or "").lstrip("vV"), "url": data.get("html_url") or RELEASES_URL,
@@ -1196,7 +1551,7 @@ STATS_SESSION = uuid.uuid4().hex      # random per launch, never saved, so launc
 
 def send_voice_stat(model_id, voice):
     """Tell PostHog which voice is being used. Only the model and voice are sent; failures are ignored."""
-    if not STATS_API_KEY:
+    if CUSTOM_BUILD or not STATS_API_KEY:      # the custom build sends nothing
         return
     body = {
         "api_key": STATS_API_KEY,
@@ -1215,6 +1570,43 @@ def send_voice_stat(model_id, voice):
         urllib.request.urlopen(req, timeout=10).close()
     except Exception:
         pass
+
+
+# RTTS Custom: sound and emotion tags typed in chat, <laugh> or [laugh]. The PyTorch voices sort them out in their
+# worker (tts_worker/engines/base.py: each engine's own tags in its own form, every other tag dropped). Here, for the
+# engines RTTS runs itself: Orpheus gets its 8 sound tags as <tag> (either spelling, a few aliases), and every
+# engine drops the tag names any engine knows, so none is read out loud. Other bracketed words are left as typed.
+# (a length after a colon, [laugh:long], is the PyTorch voices' business: here it is the plain tag)
+CHAT_TAG = re.compile(r"<\s*([a-z][a-z _-]{1,20})(?:\s*[:;]\s*[a-z]{1,16})?\s*>"
+                      r"|\[\s*([a-z][a-z _-]{1,20})(?:\s*[:;]\s*[a-z]{1,16})?\s*\]", re.I)
+ORPHEUS_TAGS = {"laugh", "chuckle", "sigh", "cough", "sniffle", "groan", "yawn", "gasp"}
+ORPHEUS_TAG_ALIASES = {"laughing": "laugh", "giggle": "chuckle", "sniff": "sniffle", "sighing": "sigh"}
+KNOWN_TAGS = ORPHEUS_TAGS | set(ORPHEUS_TAG_ALIASES) | {
+    # Chatterbox Turbo / Nano (its tokenizer's 19 added tokens) and the worker's aliases
+    "advertisement", "angry", "chuckle", "clear throat", "cough", "crying", "dramatic", "fear", "gasp", "groan",
+    "happy", "laugh", "narration", "sarcastic", "shush", "sigh", "sniff", "surprised", "whispering",
+    "whisper", "cry", "clearthroat", "scared", "surprise", "sad",
+    # Qwen3-TTS 1.7B's style words (tts_worker/engines/qwen3_engine.py TAG_STYLE)
+    "yell", "excited",
+    # Qwen3-TTS's experimental improvisation (qwen3_engine.IMPROV): other engines leave them out
+    "random", "sing", "jsing", "csing", "jchatter", "cchatter", "hum"}
+
+
+def chat_tags(text, keep=(), fmt="<%s>", aliases=None):
+    """`text` with the tags in `keep` written as fmt % tag and the other known tags removed (unknown bracketed words
+    stay as typed). ValueError when nothing speakable is left."""
+    aliases = aliases or {}
+
+    def sub(m):
+        name = re.sub(r"[_\s-]+", " ", (m.group(1) or m.group(2))).strip().lower()
+        name = aliases.get(name, name)
+        if name in keep:
+            return " %s " % (fmt % name)
+        return " " if name in KNOWN_TAGS else m.group(0)
+    out = re.sub(r"\s{2,}", " ", CHAT_TAG.sub(sub, text)).strip()
+    if not any(c.isalnum() for c in out):
+        raise ValueError("nothing speakable")
+    return out
 
 
 def strip_emojis(text):
@@ -1348,6 +1740,7 @@ class KokoroEngine(Engine):
         return got or [(DEFAULT_VOICE, voice_label(DEFAULT_VOICE))]
 
     def synth(self, text, voice, speed):
+        text = chat_tags(text)                  # no sound tags in Kokoro: drop them instead of reading them out
         if voice not in self.ids:
             voice = DEFAULT_VOICE
         return self.k.create(text, voice=voice, speed=speed, lang=voice_lang(voice))
@@ -1426,6 +1819,7 @@ class ESpeakEngine(Engine):
         return [(v[0], v[1]) for v in ESPEAK_VOICES]
 
     def synth(self, text, voice, speed):
+        text = chat_tags(text)
         if voice not in {v[0] for v in ESPEAK_VOICES}:
             voice = ESPEAK_VOICES[0][0]
         pcm, rate = self.raw.synth(text, voice, min(450, max(80, int(175 * speed))))
@@ -1510,6 +1904,7 @@ class PiperEngine(Engine):
         return a * (0.95 / max(0.01, peak)) if peak > 0 else a
 
     def synth(self, text, voice, speed):
+        text = chat_tags(text)
         gap = np.zeros(int(self.rate * 0.12), dtype=np.float32)
         parts = []
         for sentence in re.split(r"(?<=[.!?])\s+", text.strip()):
@@ -1602,11 +1997,15 @@ class OrpheusEngine(Engine):
         self.job = None
         self.closed = False
         self.ratio = 1.0              # seconds of speech made per second while streaming (updated every message)
+        self.live = None              # ... of the message being made now (live_ratio)
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # localhost: never via a proxy
         try:
             opts = ort.SessionOptions()
             opts.log_severity_level = 3
             opts.intra_op_num_threads = min(4, os.cpu_count() or 4)   # more threads is slower on P-core/E-core CPUs
+            # idle threads sleep between decodes instead of spinning: half the processor time (and 10% faster here),
+            # which a game running alongside needs
+            opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
             self.decoder = ort.InferenceSession(str(decoder_path), sess_options=opts,
                                                 providers=["CPUExecutionProvider"])
         except Exception as e:
@@ -1615,7 +2014,12 @@ class OrpheusEngine(Engine):
         if self.exe is None:
             raise RuntimeError(tr("llama-server.exe is missing from %s.") % server_dir)
         self.model_path = model_path
-        self.extra = []
+        # -bs: sample on the graphics card. Measured: the same tokens as sampling on the processor (same seed),
+        # about 8% faster. It is marked experimental in llama.cpp, so without it if the server can't start.
+        self.extra = ["-bs"]
+        self.priority = "normal"
+        self.busy = 0                 # messages being generated right now (prewarm waits)
+        self.busy_lock = threading.Lock()
         atexit.register(self.close)
         status(tr("Starting Orpheus on your graphics card ..."))
         try:
@@ -1625,9 +2029,16 @@ class OrpheusEngine(Engine):
                 raise
             except Exception:
                 log_error(traceback.format_exc())
-                status(tr("Orpheus couldn't use your graphics card, starting it on your processor (much slower) ..."))
-                self.extra = ["-ngl", "0"]
-                self._start(cancelled)
+                try:
+                    self.extra = []
+                    self._start(cancelled, retry=True)
+                except DownloadCancelled:
+                    raise
+                except Exception:
+                    log_error(traceback.format_exc())
+                    status(tr("Orpheus couldn't use your graphics card, starting it on your processor (much slower) ..."))
+                    self.extra = ["-ngl", "0"]
+                    self._start(cancelled, retry=True)
         except BaseException:
             self.close()                  # never leave a half-started llama-server behind
             raise
@@ -1637,17 +2048,18 @@ class OrpheusEngine(Engine):
         except Exception:
             log_error(traceback.format_exc())
 
-    def _start(self, cancelled):
+    def _start(self, cancelled, retry=False):
         """Start llama-server and wait until the model is loaded. With no -ngl it fits as much as it can on the GPU."""
         self._stop()
         self.url = "http://127.0.0.1:%d" % free_port()
         args = [str(self.exe), "-m", str(self.model_path), "--host", "127.0.0.1", "--port", self.url.rsplit(":", 1)[1],
                 "-c", "4096", "-np", "1", "--no-webui"] + self.extra
         DATA_DIR.mkdir(parents=True, exist_ok=True)
-        with open(self.LOG, "a" if self.extra else "w", encoding="utf-8", errors="replace") as log:   # keep a GPU try
+        with open(self.LOG, "a" if retry else "w", encoding="utf-8", errors="replace") as log:   # keep earlier tries
             self.proc = subprocess.Popen(args, cwd=str(self.exe.parent), stdin=subprocess.DEVNULL, stdout=log,
                                          stderr=subprocess.STDOUT, creationflags=0x08000000)   # CREATE_NO_WINDOW
         self.job = end_with_rtts(self.proc)
+        set_priority(self.proc, self.priority)
         deadline = time.time() + 300
         while True:
             if cancelled():
@@ -1702,8 +2114,54 @@ class OrpheusEngine(Engine):
     def synth(self, text, voice, speed):
         return np.concatenate(list(self.stream(text, voice, speed))), self.RATE
 
+    def set_priority(self, level):
+        self.priority = level
+        set_priority(self.proc, level)
+
+    def live_ratio(self):
+        """Seconds of speech per second Orpheus is making the current message at right now (over its last couple of
+        seconds), or None until it is measurable."""
+        times = list(self.live or ())
+        if len(times) < 6 or times[-1] <= times[0]:
+            return None
+        return (len(times) - 1) * self.FRAME / float(self.RATE) / (times[-1] - times[0])
+
+    def prewarm(self):
+        """Wake the graphics card before a message is sent: after a few idle seconds the first sound codes would
+        otherwise take about 0.3 s longer. Asks for one token after the start every prompt shares."""
+        if self.closed or self.busy or self.proc is None or self.proc.poll() is not None:
+            return
+        try:
+            self._post("/completion", {"prompt": [self.START_HUMAN, self.BOS], "n_predict": 1, "cache_prompt": True,
+                                       "samplers": ["temperature"]}, timeout=10)
+        except Exception:
+            pass                       # only a speed-up: a real message reports problems
+
     def stream(self, text, voice, speed, cancelled=lambda: False):
         """Yield the speech as pieces of float32 audio (24 kHz) while Orpheus is still writing it."""
+        frames, done = [], 0
+        for frame in self.stream_frames(text, voice, cancelled):
+            frames.append(frame)
+            while len(frames) - done >= self.BLOCK + self.AFTER:
+                yield self._span(frames, done, done + self.BLOCK)
+                done += self.BLOCK
+        if cancelled():
+            return
+        if done < len(frames):
+            yield self._span(frames, done, len(frames))
+
+    def stream_frames(self, text, voice, cancelled=lambda: False):
+        """Yield Orpheus's sound codes, one frame (7 codes, 2048 samples of audio) at a time, as it writes them."""
+        text = chat_tags(text, ORPHEUS_TAGS, "<%s>", ORPHEUS_TAG_ALIASES)   # its own sound tags, as <tag>
+        with self.busy_lock:
+            self.busy += 1
+        try:
+            yield from self._stream_frames(text, voice, cancelled)
+        finally:
+            with self.busy_lock:
+                self.busy -= 1
+
+    def _stream_frames(self, text, voice, cancelled):
         if self.closed:
             raise RuntimeError(tr("Orpheus was switched off."))
         self._ensure_running()
@@ -1715,9 +2173,10 @@ class OrpheusEngine(Engine):
         prompt = [self.START_HUMAN, self.BOS] + words + [self.EOT, self.END_HUMAN, self.START_AI, self.START_SPEECH]
         body = dict(self.SAMPLING, prompt=prompt, n_predict=min(2400, 400 + 10 * len(text)), stop=[self.END_SPEECH],
                     stream=True, return_tokens=True, cache_prompt=True)
-        frames, frame, done = [], [], 0
+        frames, frame, sent = [], [], 0
         first = last = None                       # when the first / latest frame arrived
         first_n = 0
+        self.live = deque(maxlen=30)              # when the latest frames arrived (about 2.5 s): see live_ratio
         resp = self._open("/completion", body, timeout=60)
         try:
             ended = False
@@ -1744,9 +2203,10 @@ class OrpheusEngine(Engine):
                         last = time.time()
                         if first is None:
                             first, first_n = last, len(frames)
-                while len(frames) - done >= self.BLOCK + self.AFTER:
-                    yield self._span(frames, done, done + self.BLOCK)
-                    done += self.BLOCK
+                        self.live.append(last)
+                while sent < len(frames):
+                    yield frames[sent]
+                    sent += 1
                 if d.get("stop"):
                     break
         finally:
@@ -1755,8 +2215,9 @@ class OrpheusEngine(Engine):
             return
         if not frames:
             raise ValueError("Orpheus produced no speech")
-        if done < len(frames):
-            yield self._span(frames, done, len(frames))
+        while sent < len(frames):
+            yield frames[sent]
+            sent += 1
         if first is not None and last > first and len(frames) - first_n >= 8:
             measured = (len(frames) - first_n) * self.FRAME / float(self.RATE) / (last - first)
             self.ratio = 0.6 * self.ratio + 0.4 * measured
@@ -1810,23 +2271,268 @@ class OrpheusEngine(Engine):
     def close(self):
         """Stop llama-server, which frees the graphics card's memory."""
         self.closed = True
+        unregister_exit(self.close)
         self._stop()
 
 
-def build_engine(entry, voice, status, prog, cancelled, speed=None):
-    """Download whatever is missing, then load the engine. Runs on a background thread."""
+class WorkerEngine(Engine):
+    """RTTS Custom: a voice engine that needs PyTorch (Chatterbox, Pocket TTS, Qwen3-TTS). rtts_tts runs it in a
+    worker process with the engine's own Python environment; closing the engine ends the process, which frees all
+    its memory, so only the model that is picked is ever loaded.
+
+    It streams like Orpheus: stream() hands out pieces of 24 kHz audio while the engine is still making the message,
+    and with a character voice rtts_stream converts the pieces as they arrive (stream_kind "audio")."""
+    RATE = 24000
+    streams = True
+    stream_kind = "audio"
+
+    def __init__(self, entry, status, cancelled):
+        self.entry = entry
+        self.closed = False
+        self.ratio = 2.0              # seconds of speech made per second (updated every message)
+        self.live = None              # (arrival time, samples) of the message being made now: live_ratio
+        self.busy = 0
+        self.busy_lock = threading.Lock()
+        self.priority = "normal"
+        self.voices = list(entry.get("voices") or [])
+        self.tone = None              # RTTS Custom (session 7): the message's speaking tone (set by _run_job_body)
+        self.speech_lang = None       # ... (session 8) the language of a translated message the voice doesn't speak
+        self.last_stats = None        # the engine's own stats of the last message (its final reply)
+        # audio held before playback starts: without a character voice (speak_streamed), and with one
+        # (rtts_stream.speak_character_audio: until the second converted chunk is there, measured gap-free)
+        self.start_buffer = float(entry.get("start_buffer", 0.15))
+        self.rvc_start_buffer = float(entry.get("rvc_start_buffer", 0.2))
+        self.worker = rtts_tts.TTSWorker(APP_DIR, entry["engine"], DATA_DIR / "tts-worker.log", job_fn=end_with_rtts)
+        problem = self.worker.setup_problem()
+        if problem:
+            raise RuntimeError(tr(problem))
+        atexit.register(self.close)
+        status(tr("Starting %s ...") % entry["name"])
+        try:
+            self._load(cancelled)
+        except BaseException:
+            self.close()               # never leave a half-started worker behind
+            raise
+
+    def _load(self, cancelled):
+        e = self.entry
+        opts = {k: str(MODEL_DIR / v) for k, v in (e.get("dirs") or {}).items()}
+        opts.update(e.get("options") or {})
+        try:
+            info = rtts_tts.load_engine(self.worker, e.get("variant", ""), MODEL_DIR / e["folder"],
+                                        e.get("device", "auto"), e.get("threads", 0), opts, cancelled=cancelled)
+        except rtts_tts.TTSCancelled:
+            raise DownloadCancelled()
+        except rtts_tts.TTSError as err:
+            raise RuntimeError(str(err))
+        # the catalog's voices that the loaded model really has (Qwen3-TTS also offers languages RTTS doesn't list)
+        have = {v[0] for v in info.get("voices") or [] if len(v) >= 3}
+        listed = [v for v in e.get("voices") or [] if v[0] in have]
+        if listed:
+            self.voices = listed
+            # voices made locally: tts_worker/make_voice.py (models/chatterbox-voices) for Chatterbox,
+            # tts_worker/make_qwen_voice.py (models/qwen3-voices) for Qwen3-TTS
+            if e["engine"] in ("chatterbox", "qwen3"):
+                known = {v[0] for v in listed}
+                self.voices += [tuple(v[:3]) for v in info["voices"] if len(v) >= 3 and v[0] not in known]
+        elif have:
+            self.voices = [tuple(v[:3]) for v in info["voices"] if len(v) >= 3]
+        self.info = info
+        self.worker.set_priority(self.priority)
+
+    def _ensure_running(self):
+        """Start the worker again if it stopped on its own (it is a separate process, so it can crash)."""
+        if self.closed:
+            raise RuntimeError(tr("%s was switched off.") % self.entry["name"])
+        if not self.worker.alive():
+            code = self.worker.proc.poll() if self.worker.proc is not None else "-"
+            log_error("The %s worker had stopped (code %s); starting it again." % (self.entry["name"], code))
+            rtts_diag.event("worker_restart", model=self.entry["id"], code=str(code))
+            t = time.perf_counter()
+            self._load(lambda: self.closed)
+            rtts_diag.event("worker_restarted", model=self.entry["id"], seconds=round(time.perf_counter() - t, 2))
+
+    def voice_list(self):
+        return [(v[0], v[1]) for v in self.voices]
+
+    def _broken(self, err):
+        """The worker stopped, or reported a CUDA error after which it ends itself (tts_worker.worker.cuda_broken):
+        wait a moment for it to exit. True if a fresh worker is needed."""
+        text = str(err)
+        if any(s in text for s in ("device-side assert", "illegal memory access", "unspecified launch failure",
+                                   "AcceleratorError", "stopped (code")):
+            proc = self.worker.proc
+            if proc is not None:
+                try:
+                    proc.wait(5)
+                except Exception:
+                    pass
+            return True
+        return False          # (a timeout, a user error ...: no retry, the message would come much too late)
+
+    def synth(self, text, voice, speed):
+        pieces = list(self.stream(text, voice, speed))
+        if not pieces:
+            raise ValueError("%s produced no speech" % self.entry["name"])
+        return np.concatenate(pieces), self.RATE
+
+    def set_priority(self, level):
+        self.priority = level
+        if not self.closed and self.worker.alive():
+            self.worker.set_priority(level)        # direct (never waits for a message being made)
+
+    def live_ratio(self):
+        """Seconds of speech per second the engine is making the current message at right now, or None until it is
+        measurable (a few pieces over at least half a second)."""
+        got = list(self.live or ())
+        if len(got) < 3 or got[-1][0] - got[0][0] < 0.5:
+            return None
+        return sum(n for _t, n in got[1:]) / float(self.RATE) / (got[-1][0] - got[0][0])
+
+    def prewarm(self):
+        """Wake the graphics card before a message is sent (the first piece is slower after a few idle seconds)."""
+        if self.closed or self.busy or not self.worker.alive():
+            return
+        try:
+            self.worker.request({"cmd": "warm"}, timeout=10)
+        except Exception:
+            pass                       # only a speed-up: a real message reports problems
+
+    def stream(self, text, voice, speed, cancelled=lambda: False):
+        """Yield the speech as pieces of float32 audio (24 kHz) while the engine is still making it."""
+        trace, self.trace = getattr(self, "trace", None) or rtts_diag.NULL, None    # (set by the caller, diagnostics)
+        with self.busy_lock:
+            self.busy += 1
+        try:
+            self._ensure_running()
+            if voice not in {v[0] for v in self.voices} and self.voices:
+                voice = self.voices[0][0]
+            self.live = got = deque(maxlen=40)
+            first = None
+            made = 0
+            # RTTS Custom (session 7): the speaking tone goes with the request as an option (never in the text), only
+            # to a model that takes style instructions (Qwen3-TTS 1.7B reports "instruct"); Off sends nothing
+            tone = self.tone if self.tone and (getattr(self, "info", None) or {}).get("instruct") else None
+            options = {"tone": tone} if tone else {}
+            # (session 8) a message translated into a language its voice isn't set to: "auto" or a language code, only
+            # to a model that takes it (Qwen3-TTS reports "auto_language"); otherwise nothing is sent, as before
+            lang = getattr(self, "speech_lang", None)
+            if lang and (getattr(self, "info", None) or {}).get("auto_language"):
+                options["language"] = lang
+            for attempt in (1, 2):
+                try:
+                    trace.mark("req_sent")
+                    for head, data in self.worker.stream({"text": text, "voice": voice, "options": options},
+                                                         cancelled):
+                        if not head.get("more"):
+                            self.last_stats = head.get("stats")
+                            trace.mark("tts_done")      # the final reply (timings): the stream ends by itself
+                            if trace:
+                                trace.set(worker=worker_summary(head))
+                            continue
+                        piece = np.frombuffer(data, dtype=np.float32).copy()
+                        now = time.time()
+                        got.append((now, piece.size))
+                        if first is None:
+                            first = now
+                            trace.mark("tts_first")
+                        else:
+                            made += piece.size
+                        yield piece
+                    break
+                except rtts_tts.TTSError as e:
+                    if self.closed:
+                        raise RuntimeError(tr("%s was switched off.") % self.entry["name"])
+                    if "nothing speakable" in str(e):
+                        raise ValueError(str(e))
+                    # RTTS Custom: the worker hit a CUDA error it can't recover from (it ends itself) before any of
+                    # this message was heard: start a fresh worker and make the message again, once
+                    if attempt == 1 and first is None and not cancelled() and self._broken(e):
+                        log_error("The %s worker failed (%s); starting it again and retrying the message."
+                                  % (self.entry["name"], e))
+                        trace.set(retried=True)
+                        rtts_diag.event("worker_retry", model=self.entry["id"], error=error_text(e))
+                        self._ensure_running()
+                        continue
+                    raise RuntimeError(tr("Couldn't get speech from %s: %s") % (self.entry["name"], e))
+            if first is not None and len(got) >= 3 and got[-1][0] - first >= 0.5:
+                measured = made / float(self.RATE) / (got[-1][0] - first)
+                self.ratio = 0.6 * self.ratio + 0.4 * measured
+        finally:
+            with self.busy_lock:
+                self.busy -= 1
+
+    def close(self):
+        """End the worker, which frees its memory (RAM and video memory)."""
+        self.closed = True
+        unregister_exit(self.close)
+        try:
+            self.worker.stop()
+        except Exception:
+            pass
+
+
+def worker_summary(head):
+    """RTTS Custom: a TTS worker's final reply for the diagnostics file: its timings, the engine's own stats (Qwen:
+    prompt / prefill / steps / speech decoder, int8 or bf16) and the process's memory, minus the style instruction."""
+    out = {k: (round(v, 4) if isinstance(v, float) else v) for k, v in head.items()
+           if k in ("first_s", "total_s", "audio_s", "pieces", "limited", "cancelled", "diag")}
+    stats = dict(head.get("stats") or {})
+    stats.pop("instruct", None)
+    if isinstance(stats.get("part_stats"), list):
+        stats["part_stats"] = [{k: v for k, v in (p or {}).items() if k != "instruct"} for p in stats["part_stats"]]
+    out["stats"] = stats
+    return out
+
+
+def finish_trace(trace, job, outcome):
+    """RTTS Custom: write a message's diagnostics record (with its estimated audible start) once."""
+    if trace:
+        trace.set(audible_s=rtts_diag_audible(trace, job))
+    trace.finish(outcome)
+
+
+def rtts_diag_audible(trace, job):
+    """RTTS Custom: when the first speech reached the output (estimate, seconds since the message was sent): the
+    device plays the lead silence first, so the voice starts after both playback started and the lead silence ended,
+    plus the device's own buffer. None if nothing played."""
+    start, ready = trace.at("play_start"), trace.at("dev_ready")
+    if start is None or ready is None:
+        return None
+    lead = float(job.get("lead_s", LEAD_SILENCE))
+    lat = float(trace.f.get("dev_latency_s") or 0.0) if hasattr(trace, "f") else 0.0
+    return round(max(start, ready + lead) + lat, 4)
+
+
+def unregister_exit(fn):
+    """RTTS Custom: take back an atexit registration once it is done. atexit holds the engine object (its bound
+    close), so every engine closed by a model switch stayed in memory until RTTS exited: measured, each visit to
+    Orpheus left about 100 MB in RTTS (its sound decoder's ONNX session)."""
+    try:
+        atexit.unregister(fn)
+    except Exception:
+        pass
+
+
+def build_engine(entry, voice, status, prog, cancelled, speed=None, before_load=None):
+    """Download whatever is missing, then load the engine. Runs on a background thread. before_load() is called
+    once the files are on disk, right before the engine itself loads (RTTS Custom: the old engine leaves then)."""
     kind = entry["kind"]
+    ready = before_load or (lambda: None)
     if kind == "espeak":
+        ready()
         status(tr("Loading eSpeak ..."))
         return ESpeakEngine()
     if kind == "kokoro":
         paths = ensure_files(entry["files"], entry["name"], status, prog, cancelled, speed)
+        ready()
         status(tr("Loading voice engine (first start can take a few seconds)..."))
         return KokoroEngine(paths[1], paths[0])
     if kind == "piper":
         vid, label, files = next((v for v in entry["voices"] if v[0] == voice), entry["voices"][0])[:3]
         paths = ensure_files(files, "%s (%s)" % (entry["name"], label.split(" (")[0]), status, prog, cancelled,
                              speed)
+        ready()
         status(tr("Loading %s ...") % entry["name"])
         try:
             return PiperEngine(vid, label, paths[0], paths[1])
@@ -1840,46 +2546,26 @@ def build_engine(entry, voice, status, prog, cancelled, speed=None):
                                   "Pick the voice again to re-download it. (%s)") % e)
     if kind == "orpheus":
         ensure_files(ORPHEUS_FILES, entry["name"], status, prog, cancelled, speed)
+        ready()
         return OrpheusEngine(MODEL_DIR / ORPHEUS_MODEL.name, MODEL_DIR / SNAC_DECODER.name, MODEL_DIR / LLAMA_DIR,
                              status, cancelled)
+    if kind == "worker":
+        # a missing environment is reported before anything is downloaded
+        problem = rtts_tts.TTSWorker(APP_DIR, entry["engine"], DATA_DIR / "tts-worker.log").setup_problem()
+        if problem:
+            raise RuntimeError(tr(problem))
+        ensure_files(entry["files"], entry["name"], status, prog, cancelled, speed)
+        ready()
+        return WorkerEngine(entry, status, cancelled)
     raise RuntimeError("Unknown model type: %s" % kind)
 
 
 # --------------------------------------------------------------------------
-#  Retro look: bevels, the slider, the theme tiles, the ttk theme
+#  Sliders, palette previews and widget styles
 # --------------------------------------------------------------------------
-# Bevel rings from the outside in, as (top-left colour, bottom-right colour) theme keys
-RAISED = (("light", "darkest"), ("light2", "shadow"))
-SUNKEN = (("shadow", "light"), ("darkest", "light2"))
-ETCHED = (("shadow", "light"), ("light", "shadow"))
-THIN_SUNKEN = (("shadow", "light"),)
-
-
 def pixel_scale(widget):
     """Whole-pixel size of one "retro pixel": 1 at 100-125% Windows scaling, 2 at 150-200%, and so on."""
     return max(1, int(round(widget.winfo_fpixels("1i") / 96.0)))
-
-
-def draw_bevel(cv, x0, y0, x1, y1, rings, fill, p=1):
-    """Draw a bevelled box on a canvas covering pixels x0..x1-1, y0..y1-1. `rings` hold colours, p = ring width."""
-    for tl, br in rings:
-        for _ in range(p):
-            cv.create_rectangle(x0, y0, x1 - 1, y0 + 1, fill=tl, outline="")        # top
-            cv.create_rectangle(x0, y0, x0 + 1, y1 - 1, fill=tl, outline="")        # left
-            cv.create_rectangle(x0, y1 - 1, x1, y1, fill=br, outline="")            # bottom
-            cv.create_rectangle(x1 - 1, y0, x1, y1, fill=br, outline="")            # right
-            x0, y0, x1, y1 = x0 + 1, y0 + 1, x1 - 1, y1 - 1
-    if fill and x1 > x0 and y1 > y0:
-        cv.create_rectangle(x0, y0, x1, y1, fill=fill, outline="")
-
-
-def draw_gradient(cv, x0, y0, x1, y1, a, b, steps=48):
-    """Left-to-right fade from colour a to colour b."""
-    steps = max(1, min(steps, x1 - x0))
-    for i in range(steps):
-        xa = x0 + (x1 - x0) * i // steps
-        xb = x0 + (x1 - x0) * (i + 1) // steps
-        cv.create_rectangle(xa, y0, xb, y1, fill=mix(a, b, i / float(max(1, steps - 1))), outline="")
 
 
 def on_color(bg):
@@ -1887,48 +2573,8 @@ def on_color(bg):
     return "#FFFFFF" if contrast("#FFFFFF", bg) >= contrast("#000000", bg) else "#000000"
 
 
-BEVEL_W, BEVEL_H = 320, 96          # bevel image size: most widgets are filled with 1-6 copies of it
-
-
-def bevel_image(master, w, h, rings, center, p, extra_w=0):
-    """A w x h PhotoImage of a bevelled box (rings of theme colours, each p pixels wide), filled with `center`.
-
-    ttk fills a widget by repeating the middle of its image one copy at a time, so these images are made large
-    (BEVEL_W x BEVEL_H): with a tiny middle, one repaint took thousands of copies and froze the window.
-    extra_w adds that many clear pixels on the right (a gap before a check box's text)."""
-    img = tk.PhotoImage(master=master, width=w + extra_w, height=h)
-    img.put(center, to=(0, 0, w, h))
-    o = 0
-    for tl, br in rings:
-        for _ in range(p):
-            if w - 2 * o <= 0 or h - 2 * o <= 0:
-                break
-            img.put(tl, to=(o, o, w - 1 - o, o + 1))              # top (its right end belongs to the right side)
-            img.put(tl, to=(o, o, o + 1, h - 1 - o))              # left (its bottom end belongs to the bottom)
-            img.put(br, to=(o, h - 1 - o, w - o, h - o))          # bottom
-            img.put(br, to=(w - 1 - o, o, w - o, h - o))          # right
-            o += 1
-    return img
-
-
-CHECK_MARK = ("......#", ".....##", "#...###", "##.###.", "#####..", ".###...", "..#....")
-
-
-def check_image(master, t, p, checked, center, mark):
-    """A 13 x 13 (retro pixel) check box, sunken, with the tick drawn in `mark` when checked."""
-    rings = [(t[a], t[b]) for a, b in SUNKEN]
-    img = bevel_image(master, 13 * p, 13 * p, rings, center, p, extra_w=5 * p)
-    if checked:
-        for row, line in enumerate(CHECK_MARK):
-            for col, ch in enumerate(line):
-                if ch == "#":
-                    x, y = (3 + col) * p, (3 + row) * p
-                    img.put(mark, to=(x, y, x + p, y + p))
-    return img
-
-
 class FlatSlider(tk.Canvas):
-    """Horizontal slider in the retro style: a sunken groove, filled with the accent colour up to a raised handle.
+    """Horizontal slider with a filled track and a keyboard focus ring.
 
     Works like ttk.Scale for what RTTS needs: `variable` (a DoubleVar) holds the value, `command`
     is called after the user moves it. Values are whole numbers from `from_` to `to`."""
@@ -2056,18 +2702,13 @@ class FlatSlider(tk.Canvas):
             h = int(float(self.cget("height")))
         t, p = self.t, self.p
         x0 = self._thumb_x()
-        # groove: 6 retro pixels high, centred, accent-filled up to the handle
-        gh = 6 * p
-        gy = (h - gh) // 2
-        draw_bevel(self, 0, gy, w, gy + gh, [(t[a], t[b]) for a, b in SUNKEN], t["field"], p)
-        if x0 > 2 * p:
-            self.create_rectangle(2 * p, gy + 2 * p, x0 + self.thumb_w // 2, gy + gh - 2 * p,
-                                  fill=t["accent"], outline="")
-        # handle: a raised button the full height of the slider
-        draw_bevel(self, x0, 0, x0 + self.thumb_w, h, [(t[a], t[b]) for a, b in RAISED],
-                   t["hot"] if self.hot else t["face"], p)
-        cx = x0 + self.thumb_w // 2
-        self.create_rectangle(cx - p // 2, h // 3, cx - p // 2 + p, h - h // 3, fill=t["shadow"], outline="")
+        cx, cy = x0 + self.thumb_w // 2, h // 2
+        radius = self.thumb_w // 2
+        ink = t["accent"] if contrast(t["accent"], t["face"]) >= 3 else t["heading"]
+        self.create_line(radius, cy, w-radius, cy, width=3*p, fill=t["shadow"], capstyle="round")
+        self.create_line(radius, cy, cx, cy, width=3*p, fill=ink, capstyle="round")
+        self.create_oval(cx-radius, cy-radius, cx+radius, cy+radius, fill=ink,
+                         outline=t["text"] if self.hot else ink)
         if self.focused:
             self.create_rectangle(0, 0, w - 1, h - 1, outline=t["text"], dash=(1, 1))
 
@@ -2102,21 +2743,12 @@ class ThemeTile(tk.Canvas):
         self.redraw()
 
     def _mini(self, x0, y0, x1, y1, t):
-        p = self.p
-        draw_bevel(self, x0, y0, x1, y1, [(t[a], t[b]) for a, b in RAISED], t["face"], p)
-        tb0, tb1 = y0 + 2 * p + 1, y0 + 2 * p + 1 + 7 * p
-        draw_gradient(self, x0 + 2 * p + 1, tb0, x1 - 2 * p - 1, tb1, t["accent_dark"], t["accent"], 16)
-        fy = tb1 + 4 * p
-        draw_bevel(self, x0 + 5 * p, fy, x1 - 5 * p, fy + 7 * p, [(t[a], t[b]) for a, b in THIN_SUNKEN],
-                   t["field"], p)
-        self.create_rectangle(x0 + 8 * p, fy + 3 * p, x0 + 8 * p + (x1 - x0) // 3, fy + 4 * p,
-                              fill=t["text"] if t["dark"] else "#000000", outline="")
-        by = fy + 7 * p + 4 * p
-        if by + 6 * p < y1 - 3 * p:
-            draw_bevel(self, x0 + 5 * p, by, x0 + 5 * p + 16 * p, by + 6 * p,
-                       [(mix(t["accent"], "#FFFFFF", 0.4), t["darkest"])], t["accent"], p)
-            draw_bevel(self, x0 + 5 * p + 19 * p, by, x0 + 5 * p + 35 * p, by + 6 * p,
-                       [(t["light"], t["darkest"])], t["face"], p)
+        self.create_rectangle(x0, y0, x1, y1, fill=t["face"], outline=t["shadow"])
+        dx, dy = (x1-x0)/8, (y1-y0)/8
+        for a, b, width, height, colour in ((1, 1, 3, .6, "text"), (1, 3, 6, 1.5, "field"),
+                                             (1, 5.5, 3, 1.3, "accent"), (5, 5.5, 2, 1.3, "shadow")):
+            self.create_rectangle(x0+a*dx, y0+b*dy, x0+(a+width)*dx, y0+(b+height)*dy,
+                                  fill=t[colour], outline="")
 
     def redraw(self):
         self.delete("all")
@@ -2142,106 +2774,10 @@ class ThemeTile(tk.Canvas):
             self.create_rectangle(1, 1, w - 2, h - 2, outline=wt["text"], dash=(1, 1))
 
 
-def ensure_retro_theme(root, st, key, t, images):
-    """Create the ttk theme "rtts-<key>" for colours t, once. `images` keeps its PhotoImages alive.
-
-    Built on "clam": buttons, text boxes, group boxes, check boxes, the status bar and progress bars get
-    pixel-exact bevel images; combo box arrows, scroll bars and tabs use clam's own parts in our colours."""
-    name = "rtts-" + key
-    if name in st.theme_names():
-        return name
-    p = pixel_scale(root)
-    b = 2 * p                                    # two bevel rings
-    n = 2 * b + 2                                # the smallest a bevelled box can be (its requested size)
-    bw, bh = BEVEL_W * p, BEVEL_H * p
-
-    def rings(spec):
-        return [(t[a], t[c]) for a, c in spec]
-
-    def bevel(spec_rings, center):
-        return bevel_image(root, bw, bh, spec_rings, center, p)
-
-    acc_rings = [(mix(t["accent"], "#FFFFFF", 0.45), t["darkest"]), (mix(t["accent"], "#FFFFFF", 0.2), t["accent_dark"])]
-    acc_down = [(t["darkest"], mix(t["accent"], "#FFFFFF", 0.45)), (t["accent_dark"], mix(t["accent"], "#FFFFFF", 0.2))]
-    img = {
-        "btn": bevel(rings(RAISED), t["face"]),
-        "btn_hot": bevel(rings(RAISED), t["hot"]),
-        "btn_down": bevel(rings(SUNKEN), t["face"]),
-        "acc": bevel(acc_rings, t["accent"]),
-        "acc_hot": bevel(acc_rings, mix(t["accent"], "#FFFFFF", 0.12)),
-        "acc_down": bevel(acc_down, t["accent"]),
-        "acc_dis": bevel(rings(RAISED), t["face"]),
-        "field": bevel(rings(SUNKEN), t["field"]),
-        "field_dis": bevel(rings(SUNKEN), t["face"]),
-        "group": bevel(rings(ETCHED), t["face"]),
-        "status": bevel(rings(THIN_SUNKEN), t["face"]),
-        "chk_off": check_image(root, t, p, False, t["field"], t["text"] if t["dark"] else "#000000"),
-        "chk_on": check_image(root, t, p, True, t["field"], t["text"] if t["dark"] else "#000000"),
-        "chk_off_dis": check_image(root, t, p, False, t["face"], t["shadow"]),
-        "chk_on_dis": check_image(root, t, p, True, t["face"], t["shadow"]),
-        "chk_off_down": check_image(root, t, p, False, t["face"], t["text"]),
-        "chk_on_down": check_image(root, t, p, True, t["face"], t["text"] if t["dark"] else "#000000"),
-    }
-    # progress: blocks of the accent colour with gaps (6 on, 2 off), repeated along the bar; wide and tall so
-    # a whole bar takes only a couple of copies
-    blk = tk.PhotoImage(master=root, width=8 * p * 40, height=48 * p)
-    blk.put(t["accent"], to=(0, 0, 8 * p * 40, 48 * p))
-    for i in range(40):
-        blk.put(t["field"], to=(i * 8 * p + 6 * p, 0, (i + 1) * 8 * p, 48 * p))
-    img["pbar"] = blk
-    images[name] = img
-
-    # width / height give each element its small requested size; without them the big image would set the
-    # smallest size of every button and box
-    st.theme_create(name, parent="clam")
-    st.theme_use(name)
-    st.element_create("Retro.Button.border", "image", img["btn"], ("disabled", img["btn"]),
-                      ("pressed", img["btn_down"]), ("active", img["btn_hot"]), border=b, width=n, height=n,
-                      sticky="nsew")
-    st.element_create("Retro.Accent.border", "image", img["acc"], ("disabled", img["acc_dis"]),
-                      ("pressed", img["acc_down"]), ("active", img["acc_hot"]), border=b, width=n, height=n,
-                      sticky="nsew")
-    st.element_create("Retro.Field.border", "image", img["field"], ("disabled", img["field_dis"]),
-                      border=b, width=n, height=n, sticky="nsew")
-    st.element_create("Retro.Group.border", "image", img["group"], border=b, width=n, height=n, sticky="nsew")
-    st.element_create("Retro.Status.border", "image", img["status"], border=p, width=2 * p + 2,
-                      height=2 * p + 2, sticky="nsew")
-    st.element_create("Retro.Check.indicator", "image", img["chk_off"],
-                      ("disabled", "selected", img["chk_on_dis"]), ("disabled", img["chk_off_dis"]),
-                      ("pressed", "selected", img["chk_on_down"]), ("pressed", img["chk_off_down"]),
-                      ("selected", img["chk_on"]), sticky="")
-    st.element_create("Retro.Progress.trough", "image", img["field"], border=b, padding=b + p, width=n,
-                      height=int(round(18 * root.winfo_fpixels("1i") / 96.0)), sticky="nsew")
-    st.element_create("Retro.Progress.pbar", "image", img["pbar"], border=0, width=1, height=1, sticky="nsew")
-
-    def button(border):
-        return [(border, {"sticky": "nswe", "children": [
-            ("Button.focus", {"sticky": "nswe", "children": [
-                ("Button.padding", {"sticky": "nswe", "children": [("Button.label", {"sticky": "nswe"})]})]})]})]
-
-    st.layout("TButton", button("Retro.Button.border"))
-    st.layout("Accent.TButton", button("Retro.Accent.border"))
-    st.layout("TEntry", [("Retro.Field.border", {"sticky": "nswe", "children": [
-        ("Entry.padding", {"sticky": "nswe", "children": [("Entry.textarea", {"sticky": "nswe"})]})]})])
-    st.layout("TCombobox", [("Retro.Field.border", {"sticky": "nswe", "children": [
-        ("Combobox.downarrow", {"side": "right", "sticky": "ns"}),
-        ("Combobox.padding", {"expand": "1", "sticky": "nswe", "children": [
-            ("Combobox.textarea", {"sticky": "nswe"})]})]})])
-    st.layout("TLabelframe", [("Retro.Group.border", {"sticky": "nswe"})])
-    st.layout("Field.TFrame", [("Retro.Field.border", {"sticky": "nswe"})])
-    st.layout("Status.TLabel", [("Retro.Status.border", {"sticky": "nswe", "children": [
-        ("Label.padding", {"sticky": "nswe", "children": [("Label.label", {"sticky": "nswe"})]})]})])
-    st.layout("TCheckbutton", [("Checkbutton.padding", {"sticky": "nswe", "children": [
-        ("Retro.Check.indicator", {"side": "left", "sticky": ""}),
-        ("Checkbutton.focus", {"side": "left", "sticky": "w", "children": [
-            ("Checkbutton.label", {"sticky": "nswe"})]})]})])
-    st.layout("Horizontal.TProgressbar", [("Retro.Progress.trough", {"sticky": "nswe", "children": [
-        ("Retro.Progress.pbar", {"side": "left", "sticky": "ns"})]})])
-    return name
-
-
-def style_retro_theme(st, t):
-    """Colours and fonts for the theme in use (run after theme_use, every time the theme changes)."""
+def style_theme(st, t):
+    # Reuse one native Tk theme, including during colour edits.
+    if st.theme_use() != "clam":
+        st.theme_use("clam")
     sel_bg = t["accent_dark"]
     sel_fg = on_color(sel_bg)
     disabled = mix(t["face"], t["text"], 0.45)
@@ -2253,28 +2789,38 @@ def style_retro_theme(st, t):
     st.map(".", foreground=[("disabled", disabled)])
     st.configure("TFrame", background=t["face"])
     st.configure("TLabel", background=t["face"], foreground=t["text"])
-    st.configure("TButton", foreground=t["text"], padding=(10, 3), font=ui_font(bold=True),
-                 focusthickness=1, focuscolor=t["text"], anchor="center")
-    st.map("TButton", foreground=[("disabled", disabled)])
-    st.configure("Accent.TButton", foreground=on_color(t["accent"]), padding=(10, 3), font=ui_font(bold=True),
-                 focusthickness=1, focuscolor=on_color(t["accent"]), anchor="center")
-    st.map("Accent.TButton", foreground=[("disabled", disabled)],
-           focuscolor=[("disabled", t["text"])])
-    st.configure("TEntry", foreground=t["text"], fieldbackground=t["field"], padding=(4, 2))
-    st.configure("TCombobox", foreground=t["text"], fieldbackground=t["field"], background=t["face"],
-                 arrowcolor=t["text"], bordercolor=t["darkest"], lightcolor=t["light"], darkcolor=t["shadow"],
-                 padding=(4, 1), arrowsize=13)
-    st.map("TCombobox", fieldbackground=[("readonly", t["field"])], foreground=[("readonly", t["text"])],
-           background=[("pressed", t["face"]), ("active", t["hot"])],
-           selectbackground=[("readonly", t["field"])], selectforeground=[("readonly", t["text"])],
-           arrowcolor=[("disabled", disabled)])
+    edge = mix(t["face"], t["text"], .24)
+    for name, bg, fg in (("TButton", t["light2"], t["text"]),
+                         ("TMenubutton", t["light2"], t["text"]),
+                         ("Accent.TButton", t["accent"], on_color(t["accent"]))):
+        st.configure(name, foreground=fg, background=bg, padding=(12, 6), font=ui_font(bold=True),
+                     relief="flat", borderwidth=0, anchor="center", focuscolor=fg, arrowcolor=fg)
+        st.map(name, foreground=[("disabled", disabled), ("active", fg)],
+               background=[("pressed", mix(bg, fg, .16)), ("active", mix(bg, fg, .08))])
+    for name in ("TEntry", "TCombobox"):
+        st.configure(name, foreground=t["text"], fieldbackground=t["field"], background=t["field"],
+                     arrowcolor=t["text"], bordercolor=edge, lightcolor=t["field"], darkcolor=t["field"],
+                     padding=(8, 5), arrowsize=15)
+        st.map(name, bordercolor=[("focus", t["heading"]), ("active", t["heading"])],
+               fieldbackground=[("disabled", t["face"]), ("readonly", t["field"])],
+               foreground=[("disabled", disabled), ("readonly", t["text"])],
+               background=[("active", t["hot"])], arrowcolor=[("disabled", disabled)])
+    st.configure("Brand.TLabel", font=ui_font(21, True))
+    st.configure("Badge.TLabel", foreground=t["heading"], font=ui_font(8, True))
+    st.configure("Credit.TLabel", foreground=t["hint"], font=ui_font(8))
+    st.configure("Field.TFrame", background=t["field"])
+    st.configure("Horizontal.TProgressbar", background=t["accent"])
+    st.configure("Horizontal.TScale", background=t["heading"], troughcolor=edge)
     st.configure("TCheckbutton", background=t["face"], foreground=t["text"], focuscolor=t["text"], padding=(0, 1))
-    st.map("TCheckbutton", background=[("active", t["face"])])
+    st.configure("TCheckbutton", indicatorbackground=t["field"], indicatorforeground=t["heading"],
+                 upperbordercolor=edge, lowerbordercolor=edge)
+    st.map("TCheckbutton", background=[("active", t["face"])],
+           indicatorbackground=[("selected", t["field"]), ("active", t["hot"])])
     st.configure("TRadiobutton", background=t["face"], foreground=t["text"], indicatorbackground=t["field"],
                  indicatorforeground=t["text"], upperbordercolor=t["shadow"], lowerbordercolor=t["light"])
     st.map("TRadiobutton", background=[("active", t["face"])],
            indicatorbackground=[("pressed", t["face"]), ("selected", t["field"])])
-    st.configure("TLabelframe", background=t["face"], padding=(10, 6), labelmargins=(8, 0, 8, 0))
+    st.configure("TLabelframe", relief="flat", borderwidth=0, background=t["face"], padding=(10, 6), labelmargins=(8, 0, 8, 0))
     st.configure("TLabelframe.Label", background=t["face"], foreground=t["heading"], font=ui_font(bold=True),
                  padding=(3, 0))
     st.configure("Status.TLabel", background=t["face"], foreground=t["text"], padding=(6, 2))
@@ -2282,13 +2828,28 @@ def style_retro_theme(st, t):
                  lightcolor=t["light"], darkcolor=t["shadow"], arrowcolor=t["text"], gripcount=0, arrowsize=15)
     st.map("Vertical.TScrollbar", background=[("pressed", t["face"]), ("active", t["hot"])])
     st.configure("TSeparator", background=t["shadow"])
-    st.configure("TNotebook", background=t["face"], bordercolor=t["darkest"], lightcolor=t["light"],
-                 darkcolor=t["shadow"], tabmargins=(2, 4, 2, 0))
-    st.configure("TNotebook.Tab", background=mix(t["face"], t["shadow"], 0.3), foreground=t["text"],
-                 bordercolor=t["darkest"], lightcolor=t["light"], darkcolor=t["shadow"], padding=(12, 3),
-                 font=ui_font(bold=True))
-    st.map("TNotebook.Tab", background=[("selected", t["face"]), ("active", t["hot"])],
-           lightcolor=[("selected", t["light"])], expand=[("selected", (2, 2, 2, 0))])
+    flat = dict(bordercolor=t["face"], lightcolor=t["face"], darkcolor=t["face"])
+    st.layout("TNotebook.Tab", [("RPTTS.tab", {"sticky": "nsew", "children": [
+        ("Notebook.padding", {"sticky": "nsew", "children": [
+            ("Notebook.focus", {"sticky": "nsew", "children": [("Notebook.label", {"sticky": ""})]})
+        ]})
+    ]})])
+    st.configure("TNotebook", background=t["face"], borderwidth=0, tabmargins=0, **flat)
+    st.configure("TNotebook.Tab", background=t["face"], foreground=t["hint"], borderwidth=0,
+                 relief="flat", padding=(15, 7), font=ui_font(10, True), focuscolor=t["heading"], **flat)
+    st.map("TNotebook.Tab", background=[("selected", t["light2"]), ("active", t["hot"])],
+           padding=[("selected", (15, 7))],
+           foreground=[("selected", t["heading"]), ("active", t["text"])], expand=[("selected", (0, 0, 0, 0))])
+    # RTTS Custom: the translation dictionary's list
+    try:
+        rowheight = int(tkfont.Font(font=ui_font()).metrics("linespace") * 1.35)
+    except Exception:
+        rowheight = 22
+    st.configure("Treeview", background=t["field"], fieldbackground=t["field"], foreground=t["text"],
+                 font=ui_font(), rowheight=rowheight)
+    st.map("Treeview", background=[("selected", t["accent_dark"])],
+           foreground=[("selected", on_color(t["accent_dark"]))])
+    st.configure("Treeview.Heading", background=t["face"], foreground=t["text"], font=ui_font(bold=True))
     st.configure("Hint.TLabel", foreground=t["hint"])
     st.configure("Warn.TLabel", foreground=t["warn"])
     st.configure("Good.TLabel", foreground=t["good"])
@@ -2302,10 +2863,18 @@ def style_retro_theme(st, t):
 # --------------------------------------------------------------------------
 #  The app
 # --------------------------------------------------------------------------
+def branded(text):
+    """Keep existing translated copy while adapting references to the app in UI prose."""
+    return re.sub(r"\bRTTS\b", APP_TITLE, tr(text))
+
+
+INFO_TABS = {"translation": 1, "setup": 2, "about": 3}     # the Info window's tabs after Tags (open_info)
+
+
 class App:
     def __init__(self, root):
         self.root = root
-        root.title("%s %s" % (APP_TITLE, APP_VERSION))
+        root.title(f"{APP_TITLE}  ·  {APP_DESCRIPTION}  ·  Beta")
         root.resizable(False, False)
 
         self.ui_q = queue.Queue()          # callables to run on the Tk thread
@@ -2330,6 +2899,48 @@ class App:
 
         self.out_devices = []              # [(index, name)]
         self.default_out = None
+
+        # Character voice (RVC): a worker process holding the imported voice, between the TTS engine and playback
+        self.character = CharacterVoice(APP_DIR, MODEL_DIR, DATA_DIR, job_fn=end_with_rtts)
+        self.character.snac_path = MODEL_DIR / SNAC_DECODER.name      # streaming decodes Orpheus in the worker
+        self.rvc_streaming = True          # Settings > Character voices: speak while converting (Orpheus)
+        self.perf_preset = "auto"          # ... and the speed preset (rtts_stream.PRESETS, or "auto")
+        self.char_ratio = None             # seconds of character speech made per second (sizes the start buffer)
+        self.warm_at = 0.0                 # when the graphics card was last pinged
+        try:
+            self.rvc_problem = self.character.setup_problem()      # None = ready to use
+        except Exception as e:
+            log_error(traceback.format_exc())
+            self.rvc_problem = str(e)
+        self.profiles = Profiles(PROFILES_FILE)
+        self.char_map = {}                 # Character menu label -> voice id ("" = off)
+        self.rvc_device = "auto"
+        self.rvc_protect = 0.33
+        self.char_gen = 0                  # bumped on every character pick: an older load doesn't update the window
+        self.char_restarts = []            # when the worker was restarted after failing (stops a crash loop)
+        self.char_busy = False             # an import is running
+
+        # RTTS Custom (session 7): Resource Protection (rtts_guard): a once-a-second watch on the graphics card while
+        # RTTS is in use, and the notice it shows (never takes the keyboard). Started by apply_settings.
+        self.guard = None                  # rtts_guard.Guard while the setting is on
+        self.guard_on = True               # the setting (Settings > General)
+        self.guard_notice = None           # the notice on screen (rtts_guard.Notice)
+        self.guard_last = {}               # the last notice: its numbers, suggestion and lines (tests read it)
+        self.last_job_t = 0.0              # when a message was last being made (RTTS counts as in use for a while)
+
+        # RTTS Custom (session 6): "Translate my speech". The translator's worker process only runs while the box is
+        # ticked (rtts_translate.Translator); the dictionary is the player's protected words / replacements.
+        self.dictionary = rtts_translate.Dictionary(DATA_DIR / "translation_dictionary.json")
+        try:
+            self.dictionary.load()
+        except rtts_translate.DictionaryError as e:
+            log_error("translation dictionary: %s" % e)
+        self.translator = rtts_translate.Translator(
+            APP_DIR, MODEL_DIR, DATA_DIR / "translate-worker.log", job_fn=end_with_rtts,
+            current_gen=lambda: self.gen, on_state=lambda s, d: self.post(self.on_translate_state, s, d),
+            on_event=rtts_diag.event, log=log_error)
+        self.tr_state = ("off", "")         # the translator's last state (for the line under the language)
+        self.tr_asked = set()               # models whose download was already offered this run
 
         # Chat capture state (touched by the key-listener thread and Tk tick)
         self.cap_lock = threading.Lock()
@@ -2358,7 +2969,11 @@ class App:
         self.settings_win = None
         self.ui_language_setting = ""      # Settings > General > Language: a UI_LANGUAGES code, "" = match Windows
         self.theme = THEMES[DEFAULT_THEME]   # the colours in use (see apply_theme)
-        self.theme_images = {}             # ttk theme name -> its bevel images (kept alive here)
+        self.tab_fills = [tk.PhotoImage(master=root, width=8, height=8) for _ in range(3)]
+        style = ttk.Style(root)
+        style.theme_use("clam")
+        normal, selected, hover = self.tab_fills
+        style.element_create("RPTTS.tab", "image", normal, ("selected", selected), ("active", hover), border=2)
         self.tiles = {}                    # Settings > Appearance: theme key -> ThemeTile
         # text boxes and drop-down menus take Tk's default fonts, so those become the RTTS font too
         for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkHeadingFont", "TkTooltipFont",
@@ -2394,7 +3009,13 @@ class App:
             self.start_engine_load(self.current_entry(), self.voice_id())
         self.update_busy = False          # an update is downloading / starting
         self.update_checking = False      # a check is in progress
-        root.after(1500, self.start_update_check)
+        # RPTTS checks its own releases, only as the installed exe (never from source: tests and development) and
+        # only while the setting is on. The original RTTS checks every time.
+        if not CUSTOM_BUILD or (FROZEN and self.v_check.get()):
+            root.after(1500, self.start_update_check)
+        root.after(400, lambda: self.on_char_change(startup=True))   # load the saved character voice, if any
+        if CUSTOM_BUILD:
+            threading.Thread(target=self.warn_if_original_running, daemon=True).start()
 
     # ---------------- UI ----------------
     def build_ui(self):
@@ -2416,7 +3037,10 @@ class App:
         self.v_slash = tk.BooleanVar(value=False)
         self.v_emoji = tk.BooleanVar(value=False)
         self.v_auto = tk.BooleanVar(value=False)
+        self.v_check = tk.BooleanVar(value=True)     # RPTTS: check GitHub for a new release when it starts
         self.v_stats = tk.BooleanVar(value=False)
+        self.v_diag = tk.BooleanVar(value=False)     # Settings > General > Diagnostics (shows what is running)
+        self.diag_saved = False                      # ... what is saved (--diagnostics turns it on without saving)
         self.stats_sent = set()          # (model, voice) already reported this launch
         self.v_theme = tk.StringVar(value=DEFAULT_THEME)
         self.v_custom_accent = tk.StringVar(value=DEFAULTS["custom_accent"])
@@ -2425,47 +3049,175 @@ class App:
         self.v_test = tk.StringVar(value=tr("Hello, this is a test."))
         self.v_status = tk.StringVar(value=tr("Starting..."))
         self.v_info = tk.StringVar()
+        self.v_engine_hint = tk.StringVar()
         self.v_pct = tk.StringVar()
         self.v_speed_txt = tk.StringVar(value="100%")
         self.v_vol_txt = tk.StringVar(value="100")
+        self.v_stream = tk.BooleanVar(value=True)    # Settings > Character voices: speak while converting
+        self.v_char = tk.StringVar()                 # Character menu (RVC voice, or Off)
+        self.v_pitch = tk.DoubleVar(value=0)
+        self.v_index = tk.DoubleVar(value=75)
+        self.v_pitch_txt = tk.StringVar(value="0")
+        self.v_index_txt = tk.StringVar(value="75%")
+        self.v_profile = tk.StringVar()
+        self.v_char_info = tk.StringVar()
+        self.v_tone = tk.StringVar(value=tr("Off"))   # RTTS Custom (session 7): Voice Options > Tone
+        self.v_tone_note = tk.StringVar()             # ... why it is greyed out
+        self.v_guard = tk.BooleanVar(value=True)      # Settings > General > Resource Protection
 
-        outer = ttk.Frame(r, padding=(12, 8, 12, 0))
-        outer.grid(row=0, column=0)
+        r.rowconfigure(0, weight=1)
+        outer = ttk.Frame(r, padding=(22, 12, 22, 0))
+        outer.grid(row=0, column=0, sticky="nsew")
+        outer.columnconfigure(0, weight=1, minsize=self.wrap_px(680))
+        outer.rowconfigure(1, weight=1)
+        header = ttk.Frame(outer)
+        header.grid(row=0, column=0, sticky="ew", pady=(0, 14))
+        self.logo = tk.Canvas(header, width=self.wrap_px(33), height=self.wrap_px(33), highlightthickness=0)
+        self.logo.pack(side="left")
+        identity = ttk.Frame(header)
+        identity.pack(side="left", padx=12)
+        ttk.Label(identity, text=APP_TITLE, style="Brand.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Label(identity, text="B E T A", style="Badge.TLabel").grid(row=0, column=1, padx=8)
+        ttk.Label(identity, text=APP_DESCRIPTION, style="Hint.TLabel").grid(row=1, column=0, columnspan=2, sticky="w")
+        ttk.Button(header, text=tr("Settings..."), command=self.open_settings).pack(side="right")
+        ttk.Button(header, text=tr("Appearance"), command=self.open_appearance).pack(side="right", padx=8)
+        guide = ttk.Menubutton(header, text=tr("Info & guides"))
+        self.guide_menu = tk.Menu(guide, tearoff=False, font=ui_font())
+        guide.configure(menu=self.guide_menu)
+        guide.pack(side="right")
+        for label, action in (("Set up Roblox and VB-Cable", lambda: self.open_info("setup")),
+                              ("Current voice engine", self.show_engine_details),
+                              ("Tags and expressions", self.open_tags),
+                              ("Translation", lambda: self.open_info("translation")),
+                              ("Dictionary...", self.open_dictionary),
+                              ("About RPTTS and privacy", lambda: self.open_info("about"))):
+            self.guide_menu.add_command(label=tr(label), command=action)
 
-        # Voice group
-        g1 = ttk.LabelFrame(outer, text=tr("Voice"), padding=(10, 6))
-        g1.grid(row=0, column=0, sticky="ew", pady=(0, 6))
-        g1.columnconfigure(2, weight=1)
-        ttk.Label(g1, text=tr("Language:")).grid(row=0, column=0, sticky="w", pady=2)
+        self.pages = nb = ttk.Notebook(outer)
+        nb.grid(row=1, column=0, sticky="nsew")
+        voice, character, audio, recent = [ttk.Frame(nb, padding=(0, 14, 0, 6)) for _ in range(4)]
+        for page, title in ((voice, "Voice"), (character, "Character voices"), (audio, "Audio & chat"),
+                            (recent, "Recent Messages")):
+            nb.add(page, text=tr(title))
+            page.columnconfigure(0, weight=1)
+        nb.enable_traversal()
+        voice.columnconfigure(0, weight=1, uniform="half")
+        voice.columnconfigure(1, weight=1, uniform="half")
+        g1 = ttk.Frame(voice, padding=(0, 0, 16, 0))
+        g1.grid(row=0, column=0, rowspan=2, sticky="new")
+        g1.columnconfigure(0, weight=1)
+        ttk.Label(g1, text=tr("Speaking language"), style="Bold.TLabel").grid(row=0, column=0, sticky="w")
         self.cb_lang = ttk.Combobox(g1, textvariable=self.v_lang, state="readonly",
                                     values=[name for _code, name in LANGUAGES], width=20)
-        self.cb_lang.grid(row=0, column=1, sticky="w", pady=2)
-        ttk.Label(g1, text=tr("Model / voice:")).grid(row=1, column=0, sticky="w", pady=2)
+        self.cb_lang.grid(row=1, column=0, sticky="ew", pady=(4, 10))
+        translate = ttk.Frame(voice, padding=(16, 0, 0, 0))
+        translate.grid(row=1, column=1, sticky="new")
+        translate.columnconfigure(0, weight=1)
+        # RTTS Custom (session 6): translate what you type (English) into the language picked here
+        self.v_translate = tk.BooleanVar(value=False)
+        self.v_tr_note = tk.StringVar()
+        ttk.Checkbutton(translate, text=tr("Translate my speech"), variable=self.v_translate,
+                        command=self.on_translate_toggle).grid(row=0, column=0, sticky="w")
+        ttk.Label(translate, text=tr("Type in English. Choose what your listeners hear."),
+                  style="Hint.TLabel", wraplength=self.wrap_px(300)).grid(row=1, column=0, sticky="w", pady=(2, 6))
+        self.tr_row = ttk.Frame(translate)
+        self.tr_row.grid(row=2, column=0, sticky="ew")
+        self.tr_row.columnconfigure(2, weight=1)
+        # RTTS Custom (session 8): Into: the voice's own language (as before) or another one, which the voice then
+        # tries to speak; it never changes the model, the voice or the character voice
+        self.v_tr_target = tk.StringVar(value=tr("Same as the voice"))
+        ttk.Label(self.tr_row, text=tr("Into:")).grid(row=0, column=0, sticky="w")
+        tr_labels = [label for _key, label in self.tr_target_choices()]
+        self.cb_tr_target = ttk.Combobox(self.tr_row, textvariable=self.v_tr_target, state="readonly",
+                                         values=tr_labels, width=max(len(t) for t in tr_labels) + 1)
+        self.cb_tr_target.grid(row=0, column=1, sticky="w", padx=(6, 0))
+        self.cb_tr_target.bind("<<ComboboxSelected>>", self.on_tr_target_change)
+        ttk.Button(self.tr_row, text=tr("Dictionary..."), command=self.open_dictionary).grid(
+            row=0, column=3, sticky="e", padx=(6, 0))
+        self.lbl_tr = ttk.Label(self.tr_row, textvariable=self.v_tr_note, justify="left", style="Hint.TLabel",
+                                wraplength=1)
+        self.lbl_tr.grid(row=1, column=0, columnspan=4, sticky="ew", pady=(2, 0))
+        self.lbl_tr.bind("<Configure>", lambda e: self.lbl_tr.configure(wraplength=max(200, e.width)))
+        self.tr_row.grid_remove()
         labels = [model_label(e) for e in CATALOG]
-        self.cb_model = ttk.Combobox(g1, textvariable=self.v_model, state="readonly",
-                                     values=labels, width=max(len(t) for t in labels))
-        self.cb_model.grid(row=1, column=1, sticky="w", pady=2)
+        self.cb_model = ttk.Combobox(g1, textvariable=self.v_model, state="readonly", values=labels, width=28)
         self.cb_voice = ttk.Combobox(g1, textvariable=self.v_voice, state="readonly", width=20)
-        self.cb_voice.grid(row=1, column=2, sticky="ew", padx=(6, 0), pady=2)
-        ttk.Label(g1, textvariable=self.v_info, justify="left", style="Hint.TLabel").grid(
-            row=2, column=0, columnspan=3, sticky="w", pady=(0, 2))
-        # Shown when the language isn't English: which models can't speak it (and typing tips for some)
+        for row, label, combo in ((2, "Voice engine", self.cb_model), (4, "Speaker", self.cb_voice)):
+            ttk.Label(g1, text=tr(label), style="Bold.TLabel").grid(row=row, column=0, sticky="w")
+            combo.grid(row=row+1, column=0, sticky="ew", pady=(4, 10))
+        ttk.Label(g1, textvariable=self.v_engine_hint, justify="left", style="Hint.TLabel",
+                  wraplength=self.wrap_px(312)).grid(row=6, column=0, sticky="w")
+        character_line = ttk.Frame(g1)
+        character_line.grid(row=8, column=0, sticky="w", pady=(10, 0))
+        ttk.Label(character_line, text=tr("Character:"), style="Bold.TLabel").pack(side="left")
+        ttk.Label(character_line, textvariable=self.v_char, width=28).pack(side="left", padx=6)
         self.lbl_lang_note = ttk.Label(g1, textvariable=self.v_lang_note, justify="left", style="Warn.TLabel",
+                                       wraplength=self.wrap_px(312))
+        self.lbl_lang_note.grid(row=7, column=0, sticky="w", pady=(4, 0))
+        route = ttk.Frame(audio)
+        route.grid(row=0, column=0, sticky="ew")
+        route.columnconfigure(0, weight=1)
+        ttk.Label(route, text=tr("Where should the voice play?"), style="Title.TLabel").grid(
+            row=0, column=0, sticky="w")
+        self.cb_out = ttk.Combobox(route, textvariable=self.v_output, state="readonly", width=36)
+        self.cb_out.grid(row=1, column=0, sticky="ew", pady=8)
+        ttk.Button(route, text=tr("Refresh devices"), command=self.refresh_devices).grid(row=1, column=1, padx=8)
+        ttk.Button(route, text=tr("Get VB-Cable"),
+                   command=lambda: webbrowser.open("https://vb-audio.com/Cable/")).grid(row=1, column=2)
+        ttk.Label(route, text=tr("For voice chat, choose CABLE Input here and CABLE Output as your Roblox microphone."),
+                  style="Hint.TLabel").grid(row=2, column=0, columnspan=3, sticky="w")
+        ttk.Button(route, text=tr("Setup guide"), command=lambda: self.open_info("setup")).grid(
+            row=3, column=0, sticky="w", pady=8)
+
+        # Character voice (RVC): turns the voice above into an imported character's voice before it plays
+        ttk.Label(character, text=tr("Give your speaker a character voice"), style="Title.TLabel").grid(
+            row=0, column=0, sticky="w")
+        gc = ttk.Frame(character, padding=(0, 10))
+        gc.grid(row=1, column=0, sticky="ew", pady=(0, 6))
+        gc.columnconfigure(1, weight=1)
+        ttk.Label(gc, text=tr("Character:")).grid(row=0, column=0, sticky="w", pady=2)
+        self.cb_char = ttk.Combobox(gc, textvariable=self.v_char, state="readonly", width=24)
+        self.cb_char.grid(row=0, column=1, sticky="ew", padx=(8, 0), pady=2)
+        cbf = ttk.Frame(gc)
+        cbf.grid(row=0, column=2, sticky="e", padx=(6, 0))
+        self.btn_import = ttk.Button(cbf, text=tr("Import..."), command=self.import_character)
+        self.btn_import.pack(side="left")
+        self.btn_remove = ttk.Button(cbf, text=tr("Remove"), command=self.remove_character)
+        self.btn_remove.pack(side="left", padx=(6, 0))
+        sf = ttk.Frame(gc)                         # pitch and index strength side by side
+        sf.grid(row=1, column=0, columnspan=3, sticky="ew", pady=2)
+        sf.columnconfigure(1, weight=1)
+        sf.columnconfigure(4, weight=1)
+        ttk.Label(sf, text=tr("Pitch")).grid(row=0, column=0, sticky="w")
+        sl_pitch = FlatSlider(sf, -24, 24, self.v_pitch, self.on_char_slider)
+        sl_pitch.grid(row=0, column=1, sticky="ew", padx=(8, 4))
+        ttk.Label(sf, textvariable=self.v_pitch_txt, width=6).grid(row=0, column=2, sticky="w")
+        ttk.Label(sf, text=tr("Index strength")).grid(row=0, column=3, sticky="w", padx=(10, 0))
+        sl_index = FlatSlider(sf, 0, 100, self.v_index, self.on_char_slider)
+        sl_index.grid(row=0, column=4, sticky="ew", padx=(8, 4))
+        ttk.Label(sf, textvariable=self.v_index_txt, width=5).grid(row=0, column=5, sticky="w")
+        ttk.Label(gc, text=tr("Profile:")).grid(row=2, column=0, sticky="w", pady=(4, 2))
+        self.cb_profile = ttk.Combobox(gc, textvariable=self.v_profile, state="readonly", width=24)
+        self.cb_profile.grid(row=2, column=1, sticky="ew", padx=(8, 0), pady=(4, 2))
+        pbf = ttk.Frame(gc)
+        pbf.grid(row=2, column=2, sticky="e", padx=(6, 0), pady=(4, 2))
+        ttk.Button(pbf, text=tr("Save..."), command=self.save_profile).pack(side="left")
+        ttk.Button(pbf, text=tr("Delete"), command=self.delete_profile).pack(side="left", padx=(6, 0))
+        self.lbl_char_info = ttk.Label(gc, textvariable=self.v_char_info, justify="left", style="Hint.TLabel",
                                        wraplength=1)
-        self.lbl_lang_note.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(0, 2))
-        self.lbl_lang_note.bind("<Configure>", lambda e: self.lbl_lang_note.configure(wraplength=max(200, e.width)))
-        ttk.Label(g1, text=tr("Output device:")).grid(row=4, column=0, sticky="w", pady=2)
-        self.cb_out = ttk.Combobox(g1, textvariable=self.v_output, state="readonly", width=36)
-        self.cb_out.grid(row=4, column=1, columnspan=2, sticky="ew", pady=2)
-        bf = ttk.Frame(g1)
-        bf.grid(row=5, column=1, columnspan=2, sticky="w", pady=(4, 0))
-        ttk.Button(bf, text=tr("Refresh devices"), command=self.refresh_devices).pack(side="left")
-        ttk.Button(bf, text=tr("Get VB-Cable"),
-                   command=lambda: webbrowser.open("https://vb-audio.com/Cable/")).pack(side="left", padx=(6, 0))
+        self.lbl_char_info.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(2, 0))
+        self.lbl_char_info.bind("<Configure>", lambda e: self.lbl_char_info.configure(wraplength=max(200, e.width)))
+        self.cb_char.bind("<<ComboboxSelected>>", lambda e: self.on_char_change())
+        self.cb_profile.bind("<<ComboboxSelected>>", lambda e: self.on_profile_change())
+        ttk.Label(gc, style="Hint.TLabel", wraplength=self.wrap_px(630), text=tr(
+            "Choose Off to keep the original speaker. Pitch raises or lowers the voice. Index strength controls "
+            "how much detail comes from the imported voice index. Save a profile to reuse this combination."
+        )).grid(row=4, column=0, columnspan=3, sticky="w", pady=10)
+        self.char_sliders = [sl_pitch, sl_index]
 
         # Voice options
-        g2 = ttk.LabelFrame(outer, text=tr("Voice Options"), padding=(10, 6))
-        g2.grid(row=1, column=0, sticky="ew", pady=(0, 6))
+        g2 = ttk.LabelFrame(voice, text=tr("Voice Options"), padding=(8, 8))
+        g2.grid(row=0, column=1, sticky="new", padx=(8, 0), pady=(0, 10))
         g2.columnconfigure(1, weight=1)
         ttk.Label(g2, text=tr("Speed")).grid(row=0, column=0, sticky="w", pady=2)
         sl_speed = FlatSlider(g2, 60, 160, self.v_speed, self.on_slider)
@@ -2475,11 +3227,20 @@ class App:
         sl_volume = FlatSlider(g2, 0, 100, self.v_volume, self.on_slider)
         sl_volume.grid(row=1, column=1, sticky="ew", padx=8, pady=2)
         ttk.Label(g2, textvariable=self.v_vol_txt, width=6).grid(row=1, column=2)
-        self.sliders = [sl_speed, sl_volume]           # recoloured to the window background by apply_theme
+        if CUSTOM_BUILD:                   # RTTS Custom (session 7): the speaking tone (Qwen3-TTS 1.7B)
+            ttk.Label(g2, text=tr("Tone")).grid(row=2, column=0, sticky="w", pady=2)
+            tf = ttk.Frame(g2)
+            tf.grid(row=2, column=1, columnspan=2, sticky="ew", padx=8, pady=2)
+            self.cb_tone = ttk.Combobox(tf, textvariable=self.v_tone, state="readonly", width=14,
+                                        values=[tr(label) for _key, label in TONE_CHOICES])
+            self.cb_tone.pack(side="left")
+            ttk.Label(tf, textvariable=self.v_tone_note, style="Hint.TLabel").pack(side="left", padx=(8, 0))
+            self.cb_tone.bind("<<ComboboxSelected>>", lambda e: self.on_tone_change())
+        self.sliders = [sl_speed, sl_volume] + self.char_sliders   # recoloured to the window background by apply_theme
 
         # Chat options
-        g3 = ttk.LabelFrame(outer, text=tr("Chat Options"), padding=(10, 6))
-        g3.grid(row=2, column=0, sticky="ew", pady=(0, 6))
+        g3 = ttk.LabelFrame(audio, text=tr("Chat Options"), padding=(10, 6))
+        g3.grid(row=3, column=0, sticky="ew", pady=(0, 6))
         ttk.Label(g3, text=tr("Chat key:")).grid(row=0, column=0, sticky="w")
         self.ed_key = ttk.Entry(g3, textvariable=self.v_key, width=6)
         self.ed_key.grid(row=0, column=1, sticky="w", padx=(6, 8))
@@ -2495,20 +3256,28 @@ class App:
                         variable=self.v_interrupt).grid(row=3, column=0, columnspan=3, sticky="w", pady=(2, 0))
 
         # Test
-        g4 = ttk.LabelFrame(outer, text=tr("Test"), padding=(10, 6))
-        g4.grid(row=3, column=0, sticky="ew", pady=(0, 6))
+        ttk.Separator(outer).grid(row=2, column=0, sticky="ew", pady=6)
+        routing = ttk.Frame(outer)
+        routing.grid(row=3, column=0, sticky="ew")
+        ttk.Label(routing, text=tr("Output"), style="Badge.TLabel").pack(side="left")
+        ttk.Button(routing, text=tr("Change output"), command=lambda: nb.select(audio)).pack(side="right")
+        ttk.Label(routing, textvariable=self.v_output, style="Hint.TLabel", width=48).pack(
+            side="left", padx=10, fill="x", expand=True)
+        g4 = ttk.Frame(outer, padding=(0, 10))
+        g4.grid(row=4, column=0, sticky="ew", pady=(0, 6))
         g4.columnconfigure(0, weight=1)
         e = ttk.Entry(g4, textvariable=self.v_test)
         e.grid(row=0, column=0, sticky="ew")
         e.bind("<Return>", lambda ev: self.test_speak())
         ttk.Button(g4, text=tr("Speak"), command=self.test_speak).grid(row=0, column=1, padx=(6, 0))
-
-        # Recent messages
-        g5 = ttk.LabelFrame(outer, text=tr("Recent Messages"), padding=(10, 6))
-        g5.grid(row=4, column=0, sticky="ew", pady=(0, 6))
+        g5 = ttk.Frame(recent)
+        g5.grid(row=0, column=0, sticky="nsew")
+        recent.rowconfigure(0, weight=1)
+        g5.rowconfigure(0, weight=1)
         g5.columnconfigure(0, weight=1)
         box = ttk.Frame(g5, style="Field.TFrame", padding=2 * pixel_scale(r))   # sunken box: text + scroll bar
-        box.grid(row=0, column=0, sticky="ew")
+        box.grid(row=0, column=0, sticky="nsew")
+        box.rowconfigure(0, weight=1)
         box.columnconfigure(0, weight=1)
         self.txt_log = tk.Text(box, height=4, width=46, wrap="word", state="disabled", font=ui_font(),
                                relief="flat", borderwidth=0, highlightthickness=0, padx=4, pady=2)
@@ -2519,8 +3288,8 @@ class App:
 
         # Buttons
         bb = ttk.Frame(outer)
-        bb.grid(row=5, column=0, sticky="ew", pady=(0, 8))
-        for c in range(5):
+        bb.grid(row=6, column=0, sticky="ew", pady=(0, 8))
+        for c in range(2):
             bb.columnconfigure(c, weight=1)
         self.btn_start = ttk.Button(bb, command=self.start_app, style="Accent.TButton")
         self.btn_start.grid(row=0, column=0, sticky="ew", padx=(0, 4))
@@ -2528,9 +3297,6 @@ class App:
         self.btn_stop.grid(row=0, column=1, sticky="ew", padx=4)
         self.update_hotkey_labels()
         ttk.Button(bb, text=tr("Save Settings"), command=self.save_settings).grid(row=0, column=2, sticky="ew", padx=4)
-        ttk.Button(bb, text=tr("Reset Settings"), command=self.reset_settings).grid(row=0, column=3, sticky="ew", padx=4)
-        ttk.Button(bb, text=tr("Settings..."), command=self.open_settings).grid(row=0, column=4, sticky="ew", padx=(4, 0))
-
         # Download progress: at the bottom, just above the status bar. Percentage and speed on the left.
         # Only shown while a voice file is downloading (show_progress_row); the window shrinks back after.
         pf = self.pf = ttk.Frame(r, padding=(12, 0, 12, 6))
@@ -2541,10 +3307,12 @@ class App:
         self.pb.grid(row=0, column=1, sticky="ew")
         pf.grid_remove()
 
-        sf = ttk.Frame(r, padding=(4, 0, 4, 4))
+        sf = ttk.Frame(r, padding=(22, 2, 22, 12))
         sf.grid(row=2, column=0, sticky="ew")
         sf.columnconfigure(0, weight=1)
-        ttk.Label(sf, textvariable=self.v_status, style="Status.TLabel", anchor="w").grid(row=0, column=0, sticky="ew")
+        ttk.Label(sf, textvariable=self.v_status, wraplength=self.wrap_px(515),
+                  style="Status.TLabel", anchor="w").grid(row=0, column=0, sticky="ew")
+        ttk.Label(sf, text="Custom build of RTTS", style="Credit.TLabel").grid(row=0, column=1, sticky="e")
 
         self.cb_voice.bind("<<ComboboxSelected>>", self.on_voice_change)
         self.cb_model.bind("<<ComboboxSelected>>", self.on_model_change)
@@ -2556,8 +3324,8 @@ class App:
 
     # ---------------- look: icon, light/dark theme, settings window ----------------
     def apply_icon(self, win):
-        """Use icon.ico (next to RTTS.py / the exe) as the window icon if it exists."""
-        ico = resource_path("icon.ico")
+        """Use the beta waveform icon in source and packaged windows."""
+        ico = resource_path("rptts.ico")
         if IS_WIN and ico is not None:
             try:
                 win.iconbitmap(str(ico))
@@ -2582,22 +3350,29 @@ class App:
         t, key = self.current_theme()
         self.theme = t
         st = ttk.Style(self.root)
-        try:
-            name = ensure_retro_theme(self.root, st, key, t, self.theme_images)
-            st.theme_use(name)
-            style_retro_theme(st, t)
-        except Exception:
-            log_error(traceback.format_exc())
+        for image, colour in zip(self.tab_fills, ("face", "light2", "hot")):
+            image.put(t[colour], to=(0, 0, 8, 8))
+        self.tab_fills[1].put(t["heading"], to=(0, 6, 8, 8))
+        style_theme(st, t)
+        self.logo.configure(bg=t["face"])
+        rptts_ui.mark(self.logo, t["heading"])
+        self.guide_menu.configure(bg=t["field"], fg=t["text"], activebackground=t["accent"],
+                                  activeforeground=on_color(t["accent"]))
         self.root.configure(bg=t["face"])
         for s in self.sliders:
             s.set_theme(t)
         self.txt_log.configure(bg=t["field"], fg=t["text"], insertbackground=t["text"],
                                selectbackground=t["accent_dark"], selectforeground=on_color(t["accent_dark"]),
                                inactiveselectbackground=t["accent_dark"])
+        tags_open = getattr(self, "tags_text", None) is not None and self.tags_text.winfo_exists()
+        if tags_open:
+            self.style_tags_text(t)
         # the drop-down list of the comboboxes is a plain Tk listbox
-        combos = [self.cb_lang, self.cb_voice, self.cb_model, self.cb_out]
+        combos = [self.cb_lang, self.cb_voice, self.cb_model, self.cb_out, self.cb_char, self.cb_profile, self.cb_tr_target, self.cb_tone]
         if self.tiles:                     # Settings is open: its menus too
-            combos += [self.cb_base, self.cb_ui_lang]
+            combos += [self.cb_base, self.cb_ui_lang, self.cb_rvc_device]
+        if tags_open:
+            combos.append(self.cb_tags)
         for cb in combos:
             try:
                 lb = "%s.f.l" % self.root.tk.call("ttk::combobox::PopdownWindow", cb)
@@ -2611,6 +3386,11 @@ class App:
             self.settings_win.configure(bg=t["face"])
             set_titlebar_dark(self.settings_win, t["dark"])
             self.update_tiles()
+
+    def wrap_px(self, px):
+        """A label's wrap width for `px` at 100 % display scaling, grown with Windows' scaling like the text is
+        (RTTS Custom, session 8: a fixed width in pixels wrapped the Settings text into 2.3x the lines at 175 %)."""
+        return int(round(px * max(1.0, self.root.winfo_fpixels("1i") / 96.0)))
 
     def open_settings(self):
         if self.settings_win is not None and self.settings_win.winfo_exists():
@@ -2629,71 +3409,175 @@ class App:
         outer.grid(row=0, column=0)
         nb = ttk.Notebook(outer)
         nb.grid(row=0, column=0, sticky="ew", pady=(0, 6))
+        self.settings_pages = nb
         general = ttk.Frame(nb, padding=(8, 8, 8, 2))
         appearance = ttk.Frame(nb, padding=(8, 8, 8, 2))
         keybinds = ttk.Frame(nb, padding=(8, 8, 8, 2))
+        characters = ttk.Frame(nb, padding=(8, 8, 8, 2))
         nb.add(general, text=tr("General"))
         nb.add(appearance, text=tr("Appearance"))
         nb.add(keybinds, text=tr("Keybinds"))
+        nb.add(characters, text=tr("Character voices"))
+        characters.columnconfigure(0, weight=1)
         self.build_appearance_tab(appearance)
         self.build_keybinds_tab(keybinds)
+        # RTTS Custom (session 8): General in two columns, and wrap widths that grow with Windows' display scaling.
+        # Stacked, with fixed 380-pixel text columns, the window was 1059 px tall at 100 % and 2392 px at 175 %: it
+        # didn't fit a 1366x768 screen, nor 1920x1080 at any scaling (benchmarks/checks/window_fit.py)
+        wl = self.wrap_px
+        left, right = ttk.Frame(general), ttk.Frame(general)
+        left.grid(row=0, column=0, sticky="new")
+        right.grid(row=0, column=1, sticky="new", padx=(10, 0))
+        left.columnconfigure(0, weight=1)
+        right.columnconfigure(0, weight=1)
 
-        g1 = ttk.LabelFrame(general, text=tr("Language"), padding=(10, 6))
+        g1 = ttk.LabelFrame(left, text=tr("Language"), padding=(10, 6))
         g1.grid(row=0, column=0, sticky="ew", pady=(0, 6))
-        ttk.Label(g1, text=tr("RTTS in:")).grid(row=0, column=0, sticky="w")
+        ttk.Label(g1, text=branded("RTTS in:")).grid(row=0, column=0, sticky="w")
         choices = [tr("Match Windows")] + [name for _code, name in UI_LANGUAGES]
         self.cb_ui_lang = ttk.Combobox(g1, values=choices, state="readonly", width=22)
         self.cb_ui_lang.set(self.ui_language_name(self.ui_language_setting))
         self.cb_ui_lang.grid(row=0, column=1, sticky="w", padx=(8, 0))
         self.cb_ui_lang.bind("<<ComboboxSelected>>", self.on_ui_language_change)
-        ttk.Label(g1, style="Hint.TLabel", wraplength=380, justify="left",
-                  text=tr("The language of RTTS's buttons and messages. The language the voice speaks is "
+        ttk.Label(g1, style="Hint.TLabel", wraplength=wl(380), justify="left",
+                  text=branded("The language of RTTS's buttons and messages. The language the voice speaks is "
                           "picked in the main window, under Voice.")).grid(row=1, column=0, columnspan=2,
                                                                           sticky="w", pady=(4, 0))
 
-        g2 = ttk.LabelFrame(general, text=tr("Window"), padding=(10, 6))
+        g2 = ttk.LabelFrame(left, text=tr("Window"), padding=(10, 6))
         g2.grid(row=1, column=0, sticky="ew", pady=(0, 6))
         ttk.Checkbutton(g2, text=tr("Keep this window on top of other windows"),
                         variable=self.v_top, command=self.on_topmost_change).grid(row=0, column=0, sticky="w")
 
-        g3 = ttk.LabelFrame(general, text=tr("Experimental"), padding=(10, 6))
+        g3 = ttk.LabelFrame(left, text=tr("Experimental"), padding=(10, 6))
         g3.grid(row=2, column=0, sticky="ew", pady=(0, 6))
         ttk.Checkbutton(g3, text=tr('Roblox types a "/" in the chat box when I press "/"'),
                         variable=self.v_slash, command=self.on_slash_change).grid(row=0, column=0, sticky="w")
-        ttk.Label(g3, text=tr('Lets RTTS skip emote commands such as "/e dance" instead of speaking them.'),
-                  wraplength=380, justify="left").grid(row=1, column=0, sticky="w", pady=(2, 0))
-        ttk.Label(g3, style="Warn.TLabel", wraplength=380, justify="left",
+        ttk.Label(g3, text=branded('Lets RTTS skip emote commands such as "/e dance" instead of speaking them.'),
+                  wraplength=wl(380), justify="left").grid(row=1, column=0, sticky="w", pady=(2, 0))
+        ttk.Label(g3, style="Warn.TLabel", wraplength=wl(380), justify="left",
                   text=tr("Warning: this might not work. Most versions of Roblox do not type the \"/\", "
                           "and if yours doesn't, none of your messages will be spoken. "
                           "If that happens, turn this off.")).grid(row=2, column=0, sticky="w", pady=(4, 0))
         ttk.Checkbutton(g3, text=tr("Skip emojis"), variable=self.v_emoji,
                         command=self.save_ui_prefs).grid(row=3, column=0, sticky="w", pady=(10, 0))
         ttk.Label(g3, text=tr("Emojis are left out instead of being read out. A message that is only emojis "
-                              "isn't spoken."), wraplength=380, justify="left").grid(row=4, column=0, sticky="w", pady=(2, 0))
+                              "isn't spoken."), wraplength=wl(380), justify="left").grid(row=4, column=0, sticky="w",
+                                                                                         pady=(2, 0))
 
-        g4 = ttk.LabelFrame(general, text=tr("About and updates"), padding=(10, 6))
-        g4.grid(row=3, column=0, sticky="ew", pady=(0, 6))
-        ttk.Label(g4, text="RTTS %s" % APP_VERSION, style="Bold.TLabel").grid(row=0, column=0, sticky="w")
-        bf = ttk.Frame(g4)
-        bf.grid(row=1, column=0, sticky="w", pady=(4, 0))
-        ttk.Button(bf, text=tr("Check for updates"), command=lambda: self.start_update_check(manual=True)).pack(side="left")
-        ttk.Button(bf, text=tr("GitHub page"), command=lambda: webbrowser.open(REPO_URL)).pack(side="left", padx=(6, 0))
-        ttk.Checkbutton(g4, text=tr("Install updates automatically"), variable=self.v_auto,
-                        command=self.save_ui_prefs).grid(row=2, column=0, sticky="w", pady=(8, 0))
-        ttk.Label(g4, text=tr("RTTS checks GitHub for a new version every time it starts. With this on, it updates "
-                              "without asking first."), wraplength=380, justify="left").grid(row=3, column=0, sticky="w", pady=(2, 0))
-        ttk.Checkbutton(g4, text=tr("Send anonymous voice stats"), variable=self.v_stats,
-                        command=self.save_ui_prefs).grid(row=4, column=0, sticky="w", pady=(8, 0))
-        ttk.Label(g4, text=tr("Only which voice you use is sent, so popular voices can be improved. Nothing you type "
-                              "is ever sent."), wraplength=380, justify="left").grid(row=5, column=0, sticky="w", pady=(2, 0))
+        gr = ttk.LabelFrame(characters, text=tr("Character voices (RVC)"), padding=(10, 6))
+        gr.grid(row=0, column=0, sticky="ew", pady=(0, 6))
+        ttk.Label(gr, text=tr("Run them on:")).grid(row=0, column=0, sticky="w")
+        self.cb_rvc_device = ttk.Combobox(gr, values=[tr(label) for _key, label in RVC_DEVICES], state="readonly",
+                                          width=34)
+        self.cb_rvc_device.set(tr(dict(RVC_DEVICES).get(self.rvc_device, RVC_DEVICES[0][1])))
+        self.cb_rvc_device.grid(row=0, column=1, sticky="w", padx=(8, 0))
+        self.cb_rvc_device.bind("<<ComboboxSelected>>", self.on_rvc_device_change)
+        ttk.Checkbutton(gr, text=tr("Speak while converting (Orpheus and the PyTorch voices)"), variable=self.v_stream,
+                        command=self.on_stream_change).grid(row=1, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        ttk.Label(gr, text=tr("Speed preset:")).grid(row=2, column=0, sticky="w", pady=(6, 0))
+        self.cb_preset = ttk.Combobox(gr, values=[tr(label) for _key, label in rtts_stream.PRESET_CHOICES],
+                                      state="readonly", width=34)
+        self.cb_preset.set(tr(dict(rtts_stream.PRESET_CHOICES)[self.perf_preset]))
+        self.cb_preset.grid(row=2, column=1, sticky="w", padx=(8, 0), pady=(6, 0))
+        self.cb_preset.bind("<<ComboboxSelected>>", self.on_preset_change)
+        rbf = ttk.Frame(gr)
+        rbf.grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        ttk.Button(rbf, text=tr("Open voices folder"),
+                   command=lambda: self.open_folder(self.character.library.folder)).pack(side="left")
+        ttk.Button(rbf, text=tr("Open worker log"),
+                   command=lambda: self.open_folder(self.character.log_path)).pack(side="left", padx=(6, 0))
+        ttk.Label(gr, style="Hint.TLabel", wraplength=wl(380), justify="left",
+                  text=branded("Character voices run on this PC in a separate helper process that RTTS starts and stops "
+                          "itself. NVIDIA graphics cards are used when they work; otherwise the processor is used, "
+                          "which is much slower. Speaking while converting needs an NVIDIA card; with it off, each "
+                          "message is converted whole before it plays (as before).")).grid(
+            row=4, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        if CUSTOM_BUILD:
+            ttk.Label(gr, style="Hint.TLabel", wraplength=wl(380), justify="left",
+                      text=tr("The speed preset applies to Orpheus and the PyTorch voices, with or without a "
+                              "character voice. Gaming: the graphics card is woken only when the chat box opens "
+                              "(not while you type), 0.3 s more speech is ready before it plays, and the helpers "
+                              "run at normal priority. Performance starts soonest. To leave a game more video "
+                              "memory, pick Chatterbox Nano or Turbo, or Qwen3-TTS 1.7B int8 instead of 1.7B.")).grid(
+                row=5, column=0, columnspan=2, sticky="w", pady=(6, 0))
+
+        g4 = ttk.LabelFrame(right, text=tr("About and updates"), padding=(10, 6))
+        g4.grid(row=0, column=0, sticky="ew", pady=(0, 6))
+        if CUSTOM_BUILD:
+            ttk.Label(g4, text="%s %s  ·  Beta" % (APP_TITLE, RPTTS_VERSION), style="Bold.TLabel").grid(
+                row=0, column=0, sticky="w")
+            ttk.Label(g4, wraplength=wl(380), justify="left",
+                      text=tr("Based on RTTS %s. No data collection: nothing you type leaves this PC.")
+                      % APP_VERSION).grid(row=1, column=0, sticky="w", pady=(2, 0))
+            bf = ttk.Frame(g4)
+            bf.grid(row=2, column=0, sticky="w", pady=(6, 0))
+            ttk.Button(bf, text=tr("Check for updates"),
+                       command=lambda: self.start_update_check(manual=True)).pack(side="left")
+            ttk.Button(bf, text=tr("About RPTTS"), command=lambda: self.open_info("about")).pack(
+                side="left", padx=(6, 0))
+            ttk.Checkbutton(g4, text=tr("Check for updates when RPTTS starts"), variable=self.v_check,
+                            command=self.save_ui_prefs).grid(row=3, column=0, sticky="w", pady=(8, 0))
+            ttk.Checkbutton(g4, text=tr("Install updates automatically"), variable=self.v_auto,
+                            command=self.save_ui_prefs).grid(row=4, column=0, sticky="w", pady=(2, 0))
+            ttk.Label(g4, style="Hint.TLabel", wraplength=wl(380), justify="left",
+                      text=tr("The check asks GitHub for the latest RPTTS release. GitHub sees your IP address, as "
+                              "with any website; nothing else is sent. Automatic installs skip the question.")).grid(
+                row=5, column=0, sticky="w", pady=(2, 0))
+        else:
+            ttk.Label(g4, text="RTTS %s" % APP_VERSION, style="Bold.TLabel").grid(row=0, column=0, sticky="w")
+            bf = ttk.Frame(g4)
+            bf.grid(row=1, column=0, sticky="w", pady=(4, 0))
+            ttk.Button(bf, text=tr("Check for updates"), command=lambda: self.start_update_check(manual=True)).pack(side="left")
+            ttk.Button(bf, text=tr("GitHub page"), command=lambda: webbrowser.open(REPO_URL)).pack(side="left", padx=(6, 0))
+            ttk.Checkbutton(g4, text=tr("Install updates automatically"), variable=self.v_auto,
+                            command=self.save_ui_prefs).grid(row=2, column=0, sticky="w", pady=(8, 0))
+            ttk.Label(g4, text=branded("RTTS checks GitHub for a new version every time it starts. With this on, it updates "
+                                  "without asking first."), wraplength=wl(380), justify="left").grid(
+                row=3, column=0, sticky="w", pady=(2, 0))
+            ttk.Checkbutton(g4, text=tr("Send anonymous voice stats"), variable=self.v_stats,
+                            command=self.save_ui_prefs).grid(row=4, column=0, sticky="w", pady=(8, 0))
+            ttk.Label(g4, text=tr("Only which voice you use is sent, so popular voices can be improved. Nothing you type "
+                                  "is ever sent."), wraplength=wl(380), justify="left").grid(
+                row=5, column=0, sticky="w", pady=(2, 0))
+
+        if CUSTOM_BUILD:
+            g5 = ttk.LabelFrame(right, text=tr("Diagnostics"), padding=(10, 6))
+            g5.grid(row=1, column=0, sticky="ew", pady=(0, 6))
+            ttk.Checkbutton(g5, text=tr("Record performance diagnostics"), variable=self.v_diag,
+                            command=self.on_diag_change).grid(row=0, column=0, sticky="w")
+            dbf = ttk.Frame(g5)
+            dbf.grid(row=1, column=0, sticky="w", pady=(4, 0))
+            ttk.Button(dbf, text=tr("Open folder"), command=lambda: self.open_folder(DIAG_DIR)).pack(side="left")
+            ttk.Button(dbf, text=tr("Make report"), command=self.make_diag_report).pack(side="left", padx=(6, 0))
+            ttk.Label(g5, style="Hint.TLabel", wraplength=wl(380), justify="left",
+                      text=tr("Saves how long each message took at each step and, every 5 seconds, the graphics "
+                              "card and memory use, to find slowdowns in long sessions. What you type is never "
+                              "saved, so the files can be shared.")).grid(row=2, column=0, sticky="w", pady=(4, 0))
+            # RTTS Custom (session 7): Resource Protection (rtts_guard)
+            g6 = ttk.LabelFrame(right, text=tr("Resource Protection"), padding=(10, 6))
+            g6.grid(row=2, column=0, sticky="ew", pady=(0, 6))
+            ttk.Checkbutton(g6, text=tr("Warn me when the graphics card is overloaded"), variable=self.v_guard,
+                            command=self.on_guard_change).grid(row=0, column=0, sticky="w")
+            ttk.Label(g6, style="Hint.TLabel", wraplength=wl(380), justify="left",
+                      text=branded("While RTTS is in use: if its graphics memory is pushed into system RAM, speech "
+                              "stalls or the card runs out of memory for 5 seconds, a small notice offers a lighter "
+                              "voice engine, a pause or to carry on. It never takes the keyboard from your game. A "
+                              "precaution: it can't prevent every graphics driver problem.")).grid(
+                row=1, column=0, sticky="w", pady=(4, 0))
 
         ttk.Label(outer, text=tr("Changes here are saved automatically.")).grid(row=1, column=0, sticky="w", pady=(0, 6))
+        ttk.Button(outer, text=tr("Reset Settings"), command=self.reset_settings).grid(row=2, column=0, sticky="w")
         ttk.Button(outer, text=tr("Close"), command=self.close_settings).grid(row=2, column=0, sticky="e")
 
         self.root.update_idletasks()
         w.geometry("+%d+%d" % (self.root.winfo_x() + 40, self.root.winfo_y() + 40))
         self.apply_theme()
         w.focus_force()
+
+    def open_appearance(self):
+        self.open_settings()
+        self.settings_pages.select(1)
 
     def build_appearance_tab(self, tab):
         tab.columnconfigure(0, weight=1)
@@ -2711,23 +3595,18 @@ class App:
             lbl.bind("<Button-1>", lambda e, k=key: self.pick_theme(k))
 
         g2 = ttk.LabelFrame(tab, text=tr("Custom theme"), padding=(10, 6))
-        g2.grid(row=1, column=0, sticky="ew", pady=(0, 6))
-        k = max(1.0, self.root.winfo_fpixels("1i") / 96.0)
-        ttk.Label(g2, text=tr("Colour:")).grid(row=0, column=0, sticky="w")
-        self.swatch = tk.Canvas(g2, width=int(round(40 * k)), height=int(round(22 * k)), highlightthickness=0,
-                                bd=0, cursor="hand2")
-        self.swatch.grid(row=0, column=1, padx=(8, 8))
-        self.swatch.bind("<Button-1>", lambda e: self.pick_custom_color())
-        ttk.Button(g2, text=tr("Pick colour..."), command=self.pick_custom_color).grid(row=0, column=2, sticky="w")
-        ttk.Label(g2, text=tr("Base:")).grid(row=0, column=3, sticky="w", padx=(14, 0))
+        g2.grid(row=0, column=1, sticky="new", padx=(12, 0))
+        g2.columnconfigure(1, weight=1)
+        ttk.Label(g2, text=tr("Base:")).grid(row=0, column=0, sticky="w")
         self.cb_base = ttk.Combobox(g2, values=(tr("Light"), tr("Dark")), state="readonly", width=6)
         self.cb_base.set(tr("Dark") if self.v_custom_base.get() == "dark" else tr("Light"))
         self.cb_base.bind("<<ComboboxSelected>>", lambda e: self.set_custom_base(self.cb_base.get()))
-        self.cb_base.grid(row=0, column=4, sticky="w", padx=(8, 0))
-        ttk.Label(g2, style="Hint.TLabel", wraplength=400, justify="left",
-                  text=tr("Pick any colour for the Start button, the sliders, headings and highlights. Base sets the "
-                          "window colours: light grey or dark.")).grid(row=1, column=0, columnspan=5, sticky="w",
-                                                                   pady=(6, 0))
+        self.cb_base.grid(row=0, column=1, sticky="ew", padx=(8, 0))
+        self.wheel = rptts_ui.ColourWheel(g2, self.wrap_px(180), self.set_accent, tr)
+        self.wheel.grid(row=1, column=0, columnspan=2, sticky="ew", pady=8)
+        ttk.Label(g2, style="Hint.TLabel", wraplength=self.wrap_px(245),
+                  text=tr("Drag around the wheel to pick a colour. Move toward the centre for softer shades.")
+                  ).grid(row=2, column=0, columnspan=2, sticky="w")
         self.update_tiles()
 
     @staticmethod
@@ -2735,7 +3614,7 @@ class App:
         return tr({"system": "Match Windows", "custom": "Custom"}.get(key) or THEMES[key]["name"])
 
     def update_tiles(self):
-        """Redraw Settings > Appearance: the tiles in the colours in use, the chosen one marked, the swatch."""
+        """Refresh the palette previews, selection and wheel."""
         if not self.tiles:
             return
         try:
@@ -2748,11 +3627,7 @@ class App:
                 tile.update_look(self.theme, preview, key == chosen)
                 self.tile_labels[key].configure(style="Bold.TLabel" if key == chosen else "TLabel")
             self.cb_base.set(tr("Dark") if self.v_custom_base.get() == "dark" else tr("Light"))
-            sw = self.swatch
-            sw.delete("all")
-            sw.configure(bg=self.theme["face"])
-            draw_bevel(sw, 0, 0, int(sw.cget("width")), int(sw.cget("height")),
-                       [(self.theme[a], self.theme[b]) for a, b in SUNKEN], custom["accent"], pixel_scale(sw))
+            self.wheel.sync(custom["accent"], self.theme["face"])
         except tk.TclError:                # the Settings window is closing
             pass
 
@@ -2760,12 +3635,9 @@ class App:
         self.v_theme.set(key)
         self.on_theme_change()
 
-    def pick_custom_color(self):
-        res = colorchooser.askcolor(color=self.v_custom_accent.get(), title=tr("%s - Custom colour") % APP_TITLE,
-                                    parent=self.settings_win or self.root)
-        if res and res[1] and HEX_COLOR.match(res[1]):
-            self.v_custom_accent.set(res[1].upper())
-            self.pick_theme("custom")
+    def set_accent(self, colour):
+        self.v_custom_accent.set(colour)
+        self.pick_theme("custom")
 
     def set_custom_base(self, label):
         self.v_custom_base.set("dark" if label == tr("Dark") else "light")
@@ -2782,7 +3654,7 @@ class App:
         code = next((c for c, n in UI_LANGUAGES if n == name), "")
         if code == self.ui_language_setting:
             return
-        if not messagebox.askyesno(APP_TITLE, tr("RTTS restarts to change its language. Restart now?"),
+        if not messagebox.askyesno(APP_TITLE, branded("RTTS restarts to change its language. Restart now?"),
                                    parent=self.settings_win or self.root):
             self.cb_ui_lang.set(self.ui_language_name(self.ui_language_setting))
             return
@@ -2799,7 +3671,7 @@ class App:
                              | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
         except Exception as e:
             log_error(traceback.format_exc())
-            messagebox.showerror(APP_TITLE, tr("Couldn't restart RTTS. Close it and open it again.\n\n%s") % e)
+            messagebox.showerror(APP_TITLE, branded("Couldn't restart RTTS. Close it and open it again.\n\n%s") % e)
             return
         self.on_close()
 
@@ -2809,17 +3681,17 @@ class App:
         tab.columnconfigure(0, weight=1)
         self.bind_btns = {}
         self.v_bind = {}
-        for row, (which, label) in enumerate((("start", tr("Start RTTS:")), ("stop", tr("Stop RTTS:")))):
+        for row, (which, label) in enumerate((("start", branded("Start RTTS:")), ("stop", branded("Stop RTTS:")))):
             ttk.Label(g, text=label).grid(row=row, column=0, sticky="w", pady=2)
             v = self.v_bind[which] = tk.StringVar(value=key_display(self.hotkeys[which]))
             ttk.Label(g, textvariable=v, width=16).grid(row=row, column=1, sticky="w", padx=(8, 8))
             b = self.bind_btns[which] = ttk.Button(g, text=tr("Change..."), command=lambda x=which: self.begin_bind(x))
             b.grid(row=row, column=2, pady=2)
-        ttk.Label(g, wraplength=380, justify="left", style="Hint.TLabel",
-                  text=tr("Click Change, then press the key you want (Esc cancels). These keys work in every "
+        ttk.Label(g, wraplength=self.wrap_px(380), justify="left", style="Hint.TLabel",
+                  text=branded("Click Change, then press the key you want (Esc cancels). These keys work in every "
                           "program, even while RTTS is in the background, and the program you're in still "
                           "gets the key too.")).grid(row=2, column=0, columnspan=3, sticky="w", pady=(6, 0))
-        ttk.Label(tab, wraplength=400, justify="left",
+        ttk.Label(tab, wraplength=self.wrap_px(400), justify="left",
                   text=tr("The chat key is set in the main window, under Chat Options.")).grid(
             row=1, column=0, sticky="w", pady=(0, 6))
 
@@ -2853,7 +3725,7 @@ class App:
         if name is None:
             messagebox.showwarning(
                 APP_TITLE,
-                tr("%s can't be used as a Start / Stop key.\n\nThese keys work in every program, so a key you "
+                branded("%s can't be used as a Start / Stop key.\n\nThese keys work in every program, so a key you "
                    "type, move or edit chat with would keep starting or stopping RTTS.\n\n"
                    "Pick a key like F1-F12, Insert or Pause.") % shown, parent=win)
             return
@@ -2893,6 +3765,7 @@ class App:
                 pass
         self.settings_win = None
         self.tiles = {}
+        self.wheel = None
 
     def confirm_large_model(self, entry):
         """The "are you sure" popup before a large (1B+) model's first download, with a check of this PC.
@@ -3020,9 +3893,15 @@ class App:
         data["slash_typed"] = bool(self.v_slash.get())
         data["skip_emojis"] = bool(self.v_emoji.get())
         data["auto_update"] = bool(self.v_auto.get())
+        data["update_check"] = bool(self.v_check.get())
         data["voice_stats"] = bool(self.v_stats.get())
         data["start_key"] = self.hotkeys["start"].name
         data["stop_key"] = self.hotkeys["stop"].name
+        data["rvc_device"] = self.rvc_device
+        data["rvc_streaming"] = self.rvc_streaming
+        data["diagnostics"] = self.diag_saved
+        data["perf_preset"] = self.perf_preset
+        data["guard"] = self.guard_on
         try:
             DATA_DIR.mkdir(parents=True, exist_ok=True)
             with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
@@ -3052,6 +3931,10 @@ class App:
             self.root.after(40, self.pump)
 
     def set_status(self, text):
+        # RTTS Custom: a note that must stay visible for a while (a failed translation) rides along
+        note = getattr(self, "status_note", None)
+        if note and time.time() < note[1] and note[2] not in text:      # (not twice: the note's own message)
+            text = "%s  (%s)" % (text, note[0])
         self.v_status.set(text)
 
     def ready_text(self):
@@ -3121,8 +4004,12 @@ class App:
                 return e
         return CATALOG_BY_ID[DEFAULT_MODEL]
 
+    def show_engine_details(self):
+        messagebox.showinfo(tr("Current voice engine"), self.current_entry()["name"] + "\n\n" + self.v_info.get(),
+                            parent=self.root)
+
     def update_info(self):
-        """The two grey lines under the model menu: what it is, size, parameters, state."""
+        """Keep technical details in the guide, with important memory warnings visible on Voice."""
         e = self.current_entry()
         mb = entry_mb(e)
         facts = [(size_text(mb) + (tr(" per voice") if e["kind"] == "piper" else "")) if mb else tr("built in")]
@@ -3131,7 +4018,29 @@ class App:
         files = entry_files(e, self.voice_id())
         if files:
             facts.append(tr("downloaded") if files_ready(files) else tr("not downloaded yet"))
+        weights = self.loaded_weights(e)
+        if weights:
+            facts.append(weights)
         self.v_info.set("%s\n%s" % (tr(e["note"]), " \u00b7 ".join(facts)))
+        hint = {
+            "kokoro-best": "A natural everyday voice. Try Kokoro Faster if you need quicker replies.",
+            "kokoro-fast": "A natural voice tuned for quick replies.",
+            "qwen3-1.7b": "Supports speaking tones and expressions. Needs an NVIDIA graphics card.",
+            "qwen3-1.7b-int8": "Supports tones and expressions with less graphics memory. Needs an NVIDIA card.",
+        }.get(e["id"], e["note"])
+        self.v_engine_hint.set(tr(hint) + ("\n" + weights if weights and "bf16" in weights else ""))
+        self.update_tone_state()
+        self.on_translate_state(*self.tr_state)      # (session 8: whether this model speaks the Into language)
+
+    def loaded_weights(self, e):
+        """RTTS Custom: for the loaded int8 entry, whether the int8 kernel really runs or it fell back to bf16 (the
+        worker reports what it loaded: "int8-g128" or "bf16")."""
+        if e is not self.loaded_entry or str((e.get("options") or {}).get("weights", "")).lower() != "int8":
+            return ""
+        got = str(getattr(self.engine, "info", {}).get("weights") or "")
+        if got.startswith("int8"):
+            return tr("int8 weights active")
+        return tr("int8 kernel missing: running the normal bf16 weights (more video memory)")
 
     @staticmethod
     def needs_large_confirm(entry):
@@ -3179,10 +4088,14 @@ class App:
         if entry not in models:
             # the closest kind of model that speaks it: Kokoro if it can, else Piper Medium, else eSpeak
             entry = next((CATALOG_BY_ID[i] for i in ("kokoro-best", "kokoro-fast", "piper-medium", "piper-high",
-                                                      "piper-low", "espeak") if CATALOG_BY_ID[i] in models),
+                                                      "piper-low", "espeak", "qwen3-1.7b-int8", "qwen3-1.7b",
+                                                      "qwen3-0.6b") if CATALOG_BY_ID[i] in models),
                          models[0])
             self.v_model.set(model_label(entry))
         self.chosen_entry = entry
+        if prefer_voice is None and "/" in self.voice_id():
+            # RTTS Custom: Qwen3-TTS voices are "<language>/<speaker>": keep the speaker (en/vivian -> ja/vivian)
+            prefer_voice = "%s/%s" % (lang, self.voice_id().split("/", 1)[1])
         self.fill_voice_list(catalog_voices(entry, lang), prefer=prefer_voice)
         self.update_lang_note()
         return entry
@@ -3196,7 +4109,7 @@ class App:
             lines.append(tr("Not every voice speaks this language. Not available in it: %s.") % ", ".join(missing))
         tip = LANGUAGE_TIPS.get(lang)
         if tip:
-            lines.append(tr(tip))
+            lines.append(branded(tip))
         self.v_lang_note.set("\n".join(lines))
         if lines:
             self.lbl_lang_note.grid()
@@ -3207,6 +4120,7 @@ class App:
         self.show_language(self.language())
         self.update_info()
         self.request_engine()
+        self.update_translation()
 
     def on_voice_change(self, _event=None):
         piper = self.current_entry()["kind"] == "piper"   # each Piper voice is its own file
@@ -3217,6 +4131,42 @@ class App:
         if piper:
             self.request_engine()
 
+    # ---------------- RTTS Custom (session 7): speaking tone ----------------
+    def tone_key(self):
+        """The tone picked under Voice Options ("off", "plain", ... : TONE_CHOICES keys)."""
+        label = self.v_tone.get()
+        return next((key for key, lbl in TONE_CHOICES if tr(lbl) == label), "off")
+
+    def set_tone(self, key):
+        key = key if key in dict(TONE_CHOICES) else "off"
+        self.v_tone.set(tr(dict(TONE_CHOICES)[key]))
+
+    def tone_supported(self, entry=None):
+        """The model takes a speaking tone (Qwen3-TTS 1.7B, bf16 or int8)."""
+        return (entry or self.current_entry())["id"] in TONE_MODELS
+
+    def tone_for_job(self):
+        """The tone a message carries: None when it is Off or the model can't take one (then nothing is sent)."""
+        key = self.tone_key()
+        return key if key != "off" and self.tone_supported() else None
+
+    def on_tone_change(self):
+        self.update_tone_state()            # (takes effect with the next message; nothing reloads)
+
+    def update_tone_state(self):
+        """The Tone menu is greyed out for models that can't take a tone; the choice stays for when one is picked."""
+        cb = getattr(self, "cb_tone", None)
+        if cb is None:
+            return
+        ok = self.tone_supported()
+        cb.configure(state="readonly" if ok else "disabled")
+        self.v_tone_note.set("" if ok else tr("Qwen3-TTS 1.7B only"))
+
+    def output_name(self):
+        """Keep saving the original Windows name, even when we expand its truncated display label."""
+        i = self.cb_out.current()
+        return self.out_devices[i][1] if 0 <= i < len(self.out_devices) else ""
+
     def fill_devices(self, preferred):
         try:
             self.out_devices, self.default_out = list_outputs()
@@ -3224,7 +4174,8 @@ class App:
             self.out_devices, self.default_out = [], None
             self.set_status(tr("Couldn't list audio devices: %s") % e)
         names = [n for _, n in self.out_devices]
-        self.cb_out["values"] = names
+        self.cb_out["values"] = ["CABLE Input  ·  VB-Audio Virtual Cable"
+                                 if n == "CABLE Input (VB-Audio Virtual C" else n for n in names]
         idx = find_index(names, preferred)
         if idx < 0:
             idx = find_index(names, "CABLE Input")
@@ -3233,13 +4184,13 @@ class App:
         if idx >= 0:
             self.cb_out.current(idx)
         else:
-            self.v_output.set("")
+            self.v_output.set(tr("No output selected"))
         if find_index(names, "CABLE") < 0:
             self.set_status(tr("VB-Cable not found - install it, restart, then press Refresh devices")
                             if self.running else tr("Stopped - VB-Cable not found (see Get VB-Cable)"))
 
     def refresh_devices(self):
-        keep = self.v_output.get()
+        keep = self.output_name()
         with self.audio_lock:              # no stream can open while PortAudio restarts
             if self._streams == 0:
                 try:
@@ -3310,6 +4261,7 @@ class App:
         lang = d.get("language") if d.get("language") in LANGUAGE_NAMES else DEFAULT_LANGUAGE
         self.v_model.set(model_label(entry))
         self.show_language(lang, prefer_voice=str(d.get("voice") or ""))   # may swap a model that can't speak it
+        self.wanted_voice = str(d.get("voice") or "")   # a voice only the loaded model lists (e.g. a made one)
         self.v_speed.set(min(160, max(60, self._int(d.get("speed"), 100))))
         self.v_volume.set(min(100, max(0, self._int(d.get("volume"), 100))))
         self.hotkeys = self.load_hotkeys(d)
@@ -3323,7 +4275,19 @@ class App:
         self.v_slash.set(bool(d.get("slash_typed", False)))
         self.v_emoji.set(bool(d.get("skip_emojis", False)))
         self.v_auto.set(bool(d.get("auto_update", False)))
-        self.v_stats.set(bool(d.get("voice_stats", False)))
+        self.v_check.set(bool(d.get("update_check", True)))
+        self.v_stats.set(bool(d.get("voice_stats", False)) and not CUSTOM_BUILD)  # RPTTS never sends stats
+        self.rvc_device = d.get("rvc_device") if d.get("rvc_device") in dict(RVC_DEVICES) else "auto"
+        self.rvc_streaming = bool(d.get("rvc_streaming", True))
+        self.v_stream.set(self.rvc_streaming)
+        preset = d.get("perf_preset")
+        self.perf_preset = preset if preset in dict(rtts_stream.PRESET_CHOICES) else "auto"
+        self.rvc_protect = min(50, max(0, self._int(d.get("rvc_protect"), 33))) / 100.0
+        self.v_pitch.set(min(24, max(-24, self._int(d.get("rvc_pitch"), 0))))
+        self.v_index.set(min(100, max(0, self._int(d.get("rvc_index"), 75))))
+        self.on_char_slider()
+        self.fill_char_list(prefer=str(d.get("rvc_voice") or ""))
+        self.fill_profile_list(prefer=str(d.get("rvc_profile") or ""))
         theme = LEGACY_THEMES.get(d.get("theme"), d.get("theme"))
         self.v_theme.set(theme if theme in THEME_TILES else DEFAULT_THEME)
         accent = str(d.get("custom_accent") or "")
@@ -3332,12 +4296,21 @@ class App:
         ui = d.get("ui_language")
         self.ui_language_setting = ui if ui in {c for c, _n in UI_LANGUAGES} else ""
         self.v_top.set(bool(d.get("topmost", False)))
+        self.diag_saved = bool(d.get("diagnostics", False))
+        self.v_translate.set(bool(d.get("translate", False)))
+        self.set_tr_target(d.get("translate_to"))
+        self.update_translation()
+        self.set_tone(d.get("tone"))
+        self.guard_on = bool(d.get("guard", True))
+        self.v_guard.set(self.guard_on)
         self.apply_theme()
         self.apply_topmost()
         self.fill_devices(str(d.get("output") or ""))
         self.on_slider()
         self.sync_snap()
         self.update_info()
+        self.apply_diagnostics()
+        self.apply_guard()
 
     @staticmethod
     def load_hotkeys(d):
@@ -3363,7 +4336,7 @@ class App:
             "model": self.current_entry()["id"],
             "language": self.language(),
             "ui_language": self.ui_language_setting,
-            "output": self.v_output.get(),
+            "output": self.output_name(),
             "speed": round(self.v_speed.get()),
             "volume": round(self.v_volume.get()),
             "key": self.v_key.get().strip(),
@@ -3373,6 +4346,7 @@ class App:
             "slash_typed": bool(self.v_slash.get()),
             "skip_emojis": bool(self.v_emoji.get()),
             "auto_update": bool(self.v_auto.get()),
+            "update_check": bool(self.v_check.get()),
             "voice_stats": bool(self.v_stats.get()),
             "theme": self.v_theme.get(),
             "custom_accent": self.v_custom_accent.get(),
@@ -3380,6 +4354,19 @@ class App:
             "topmost": bool(self.v_top.get()),
             "start_key": self.hotkeys["start"].name,
             "stop_key": self.hotkeys["stop"].name,
+            "rvc_voice": self.char_id(),
+            "rvc_pitch": round(self.v_pitch.get()),
+            "rvc_index": round(self.v_index.get()),
+            "rvc_protect": round(self.rvc_protect * 100),
+            "rvc_profile": self.v_profile.get(),
+            "rvc_device": self.rvc_device,
+            "rvc_streaming": self.rvc_streaming,
+            "perf_preset": self.perf_preset,
+            "diagnostics": self.diag_saved,
+            "translate": bool(self.v_translate.get()),
+            "translate_to": self.tr_target_key(),
+            "tone": self.tone_key(),
+            "guard": self.guard_on,
         }
         try:
             DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -3400,9 +4387,16 @@ class App:
         d["custom_base"] = self.v_custom_base.get()
         d["topmost"] = bool(self.v_top.get())
         d["auto_update"] = bool(self.v_auto.get())
-        d["voice_stats"] = bool(self.v_stats.get())   # a privacy choice, so Reset doesn't change it
+        d["update_check"] = bool(self.v_check.get())  # privacy choices, so Reset doesn't change them
+        d["voice_stats"] = bool(self.v_stats.get())
         d["start_key"] = self.hotkeys["start"].name   # keybinds are chosen in Settings too
         d["stop_key"] = self.hotkeys["stop"].name
+        d["rvc_voice"] = self.char_id()               # keep the loaded character (pitch / index go back to default)
+        d["rvc_device"] = self.rvc_device
+        d["rvc_streaming"] = self.rvc_streaming       # chosen in Settings too
+        d["perf_preset"] = self.perf_preset
+        d["diagnostics"] = self.diag_saved
+        d["guard"] = self.guard_on                    # chosen in Settings too (the tone goes back to Off)
         self.apply_settings(d)
         self.request_engine()                      # the default voice may need another Piper file
         self.set_status(tr("Settings reset"))
@@ -3441,29 +4435,90 @@ class App:
                 self.engine_ready.set()
                 self.post(self.on_engine_ready, gen)
                 return
+            status = lambda t: self.post(self.set_status, t)
+            prog = lambda p: self.post(self.download_progress, p, gen)
+            spd = lambda t: self.post(self.set_speed, t, gen)
+            cancelled = lambda: gen != self.load_gen or self.closing
+            previous = (self.loaded_entry, self.loaded_voice) if self.engine is not None else None
+            t_load = time.perf_counter()
+            rtts_diag.event("load_start", model=entry["id"], voice=voice,
+                            previous=previous[0]["id"] if previous else None)
             try:
-                status = lambda t: self.post(self.set_status, t)
-                prog = lambda p: self.post(self.download_progress, p, gen)
-                spd = lambda t: self.post(self.set_speed, t, gen)
-                cancelled = lambda: gen != self.load_gen or self.closing
-                eng = build_engine(entry, voice, status, prog, cancelled, spd)
+                # RTTS Custom: the old engine leaves before the new one loads (once its files are downloaded), so
+                # two models are never in memory together. Loading the new one first put both on the graphics card:
+                # measured with a game's share of the card held, every switch to or from Qwen3-TTS filled the
+                # 8 GB card (7.8 GB) and pushed up to 1.2 GB into system RAM, which slows everything that uses it.
+                # Messages wait during a load either way (engine_ready is cleared when it starts).
+                eng = build_engine(entry, voice, status, prog, cancelled, spd,
+                                   before_load=lambda: self.release_engine(entry))
                 if cancelled():
                     eng.close()
+                    rtts_diag.event("load_cancelled", model=entry["id"])
                     return
-                old, self.engine = self.engine, eng
-                if old is not None:
-                    with SYNTH_LOCK:           # let a message that is being made finish first
-                        old.close()
-                self.loaded_key = lk
-                self.loaded_entry = entry
-                self.loaded_voice = voice
-                self.engine_ready.set()
+                self.set_engine(eng, entry, voice)
+                info = getattr(eng, "info", None) or {}
+                rtts_diag.event("load_done", model=entry["id"], seconds=round(time.perf_counter() - t_load, 2),
+                                **{k: info.get(k) for k in ("load_seconds", "warmup_seconds", "weights", "lean",
+                                                            "vram_allocated_mb", "vram_reserved_mb", "vram_peak_mb",
+                                                            "decoder_graphs", "device") if k in info})
                 self.post(self.on_engine_ready, gen)
             except DownloadCancelled:
+                rtts_diag.event("load_cancelled", model=entry["id"])
                 return
             except Exception as e:
+                rtts_diag.event("load_failed", model=entry["id"], error=error_text(e),
+                                seconds=round(time.perf_counter() - t_load, 2))
                 log_error(traceback.format_exc())
+                if previous is not None and self.engine is None and not cancelled():
+                    # the old model had already left: put it back, so a failed switch doesn't leave RTTS mute
+                    pe, pv = previous
+                    status(tr("Couldn't load %s - going back to %s ...") % (entry["name"], pe["name"]))
+                    try:
+                        old = build_engine(pe, pv, status, prog, cancelled, spd)
+                        if cancelled():
+                            old.close()
+                            return
+                        self.set_engine(old, pe, pv)
+                    except DownloadCancelled:
+                        return
+                    except Exception:
+                        log_error(traceback.format_exc())
                 self.post(self.on_engine_failed, e, gen)
+
+    def set_engine(self, eng, entry, voice):
+        self.engine = eng
+        self.loaded_key = engine_key(entry, voice)
+        self.loaded_entry = entry
+        self.loaded_voice = voice
+        self.engine_ready.set()
+
+    def release_engine(self, coming=None):
+        """End the loaded engine and free its memory (RAM and video memory), after the message it is making: that
+        message is given up to ENGINE_RELEASE_WAIT seconds to finish being made (what is made keeps playing), then
+        it is stopped. Runs on the loading thread."""
+        old = self.engine
+        if old is None:
+            return
+        if coming is not None:
+            self.post(self.set_status, tr("Loading %s ...") % coming["name"])
+        t = time.perf_counter()
+        locked = SYNTH_LOCK.acquire(timeout=ENGINE_RELEASE_WAIT)
+        stopped = not locked
+        if not locked:
+            self.cancel_speech()           # a long message is still being made: stop it
+            locked = SYNTH_LOCK.acquire(timeout=5)
+        rtts_diag.event("release", model=getattr(old, "entry", {}).get("id") or old.__class__.__name__,
+                        waited_s=round(time.perf_counter() - t, 2), stopped_message=stopped)
+        try:
+            self.engine = None
+            self.loaded_key = None
+            try:
+                old.close()                # ends its process (if it was still making a message, that ends it too)
+            except Exception:
+                log_error(traceback.format_exc())
+        finally:
+            if locked:
+                SYNTH_LOCK.release()
 
     def on_engine_ready(self, gen):
         if gen != self.load_gen:
@@ -3472,10 +4527,26 @@ class App:
         self.set_progress(0)
         self.set_speed("")
         self.show_progress_row(False)
-        self.fill_voice_list(self.menu_voices())           # e.g. Kokoro: only voices the file really has
+        self.apply_priority()
+        # a PyTorch voice streams plain audio to the character voice: make sure the character voice is ready for it
+        # (a voice loaded for Kokoro without Orpheus's files wasn't prepared for streaming)
+        audio = getattr(self.engine, "stream_kind", "") == "audio"
+        ch = self.character
+        if ch.audio_streams != audio:
+            ch.audio_streams = audio
+            if audio and self.char_id() and self.rvc_streaming and not self.rvc_problem and ch.voice_id and \
+                    not ch.stream_tried:
+                self.on_char_change()
+        pairs = self.menu_voices()                          # e.g. Kokoro: only voices the file really has
+        want = getattr(self, "wanted_voice", "")
+        self.fill_voice_list(pairs, prefer=want if want in [v for v, _l in pairs] else None)
+        self.wanted_voice = ""
         self.update_info()
+        weights = self.loaded_weights(self.loaded_entry)
         if find_index([n for _, n in self.out_devices], "CABLE") < 0:
             self.set_status(tr("Voice engine ready - VB-Cable not found (see Get VB-Cable)"))
+        elif weights and not self.engine.info.get("weights", "").startswith("int8"):
+            self.set_status(tr("Voice engine ready, but %s") % weights)      # the int8 entry fell back to bf16
         else:
             self.set_status(self.ready_text() if self.running else
                             tr("Voice engine ready - press Start (%s)") % key_display(self.hotkeys["start"]))
@@ -3495,8 +4566,9 @@ class App:
         self.set_progress(0)
         self.set_speed("")
         self.show_progress_row(False)
-        if self.engine is not None:        # keep using the model that works
+        if self.engine is not None:        # keep using the model that works (put back if it had already left)
             self.engine_ready.set()
+            self.apply_priority()
             self.chosen_entry = self.loaded_entry
             self.v_model.set(model_label(self.loaded_entry))
             self.fill_voice_list(self.menu_voices(), prefer=self.loaded_voice)
@@ -3513,8 +4585,849 @@ class App:
         messagebox.showerror(
             APP_TITLE, tr("The voice engine couldn't start.\n\n%s%s\n\nDetails are in %s") % (err, hint, ERROR_LOG))
 
+    # ---------------- character voice (RVC) ----------------
+    @staticmethod
+    def char_off_label():
+        return tr("Off")
+
+    def char_id(self):
+        """The character voice picked in the menu ("" = off)."""
+        return self.char_map.get(self.v_char.get(), "")
+
+    def fill_char_list(self, prefer=None):
+        """Fill the Character menu from the voice library; keep `prefer` (a voice id) picked if it is there."""
+        want = self.char_id() if prefer is None else prefer
+        off = self.char_off_label()
+        try:
+            voices = [] if self.rvc_problem else self.character.library.voices()
+        except Exception:
+            log_error(traceback.format_exc())
+            voices = []
+        self.char_map = {off: ""}
+        for v in voices:
+            label = v["name"]
+            while label in self.char_map:          # two voices with one name both stay pickable
+                label += " "
+            self.char_map[label] = v["id"]
+        self.cb_char["values"] = list(self.char_map)
+        self.v_char.set(next((label for label, vid in self.char_map.items() if vid == want), off))
+        self.update_char_buttons()
+
+    def update_char_buttons(self):
+        off = bool(self.rvc_problem) or self.char_busy
+        self.btn_import.configure(state="disabled" if off else "normal")
+        self.btn_remove.configure(state="normal" if self.char_id() and not off else "disabled")
+        self.cb_char.configure(state="disabled" if off else "readonly")
+
+    def on_char_slider(self, *_):
+        p = round(self.v_pitch.get())
+        self.v_pitch_txt.set("%s %s" % ("%+d" % p if p else "0", tr("st")))
+        self.v_index_txt.set("%d%%" % round(self.v_index.get()))
+
+    def on_char_change(self, startup=False):
+        """A character (or Off) was picked: load it in the worker in the background, or end the worker."""
+        self.char_gen += 1
+        gen = self.char_gen
+        vid = self.char_id()
+        self.update_char_buttons()
+        if self.rvc_problem:
+            self.set_char_info(tr(self.rvc_problem), warn=True)
+            return
+        if not vid:
+            if not startup:
+                threading.Thread(target=self.character.deactivate, daemon=True).start()
+            self.set_char_info(tr("Using your regular speaker. Choose a character or import a voice (.pth and .index)."))
+            return
+        name = self.v_char.get().strip()
+        self.set_char_info(tr("Loading %s ... (the first start takes a few seconds)") % name)
+        device = self.rvc_device
+        stream = rtts_stream.worker_stream_config() if self.rvc_streaming else None
+        if not self.character.audio_streams:          # the model picked streams plain audio (PyTorch voices)
+            self.character.audio_streams = self.current_entry()["kind"] == "worker"
+        self.apply_priority()
+
+        def work():
+            t = time.perf_counter()
+            try:
+                info = self.character.activate(vid, device, stream)
+            except Exception as e:
+                if not isinstance(e, RVCError):
+                    log_error(traceback.format_exc())
+                rtts_diag.event("char_failed", character=vid, error=error_text(e))
+                self.post(self.on_char_failed, gen, str(e))
+                return
+            if info is not None:
+                rtts_diag.event("char_load", character=vid, seconds=round(time.perf_counter() - t, 2),
+                                stream=bool(self.character.stream_ready), device=device)
+                self.post(self.on_char_ready, gen)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_char_ready(self, gen):
+        if gen == self.char_gen:
+            self.show_char_info()
+
+    def on_char_failed(self, gen, err):
+        if gen != self.char_gen:
+            return
+        self.set_char_info(tr("The character voice couldn't load: %s") % err, warn=True)
+        self.set_status(tr("Character voice unavailable. Using your regular speaker."))
+
+    def set_char_info(self, text, warn=False):
+        self.v_char_info.set(text)
+        self.lbl_char_info.configure(style="Warn.TLabel" if warn else "Hint.TLabel")
+
+    def show_char_info(self):
+        """The line under the character controls: the voice, where it runs, how long the last message took."""
+        vid = self.char_id()
+        ch = self.character
+        if not vid or ch.voice_id != vid or ch.state != "ready":
+            return
+        info = ch.voice_info or {}
+        v = ch.library.get(vid) or {}
+        meta = v.get("meta") or {}
+        facts = ["RVC %s" % meta.get("version", "?"), "%d kHz" % (int(meta.get("sr") or 0) // 1000),
+                 tr("with index") if info.get("index") else tr("no index")]
+        where = tr("Runs on %s") % (info.get("device_text") or ch.device_text)
+        if self.rvc_streaming:
+            where += " · " + (tr("speaks while converting") if ch.stream_ready else tr("no streaming here"))
+        t = ch.last_times
+        if t:
+            if "first" in t:
+                where += " · " + tr("last message: first sound after %.2f s") % t["first"]
+            else:
+                where += " · " + tr("last message %.2f s") % t.get("total", 0)
+        self.set_char_info("%s · %s\n%s" % (v.get("name", vid), " · ".join(facts), where))
+
+    def character_job(self):
+        """What say() needs to convert a message: None while the character voice is off."""
+        vid = self.char_id()
+        if not vid or self.rvc_problem:
+            return None
+        return {"voice": vid, "name": self.v_char.get().strip(), "pitch": round(self.v_pitch.get()),
+                "index_rate": round(self.v_index.get()) / 100.0, "protect": self.rvc_protect}
+
+    def convert_character(self, audio, sr, rvc, job):
+        """The character voice stage (worker thread): TTS audio -> the character's voice.
+
+        Waits while the voice is still loading. If it can't be used, the message keeps the TTS voice (with a
+        warning in the status bar) rather than not being spoken. Returns (audio, sr), or (None, sr) if cancelled."""
+        ch = self.character
+        while not ch.ready.wait(0.2):
+            if self.closing or job["gen"] != self.gen:
+                return None, sr
+            if ch.want != rvc["voice"] or ch.state in ("error", "off"):
+                break
+        if ch.ready.is_set() and ch.voice_id == rvc["voice"]:
+            self.post(self.set_status, tr("Converting to %s ...") % rvc["name"])
+            try:
+                out, osr = ch.convert(audio, sr, rvc["voice"], rvc["pitch"], rvc["index_rate"], rvc["protect"])
+                self.post(self.show_char_info)
+                return out, osr
+            except Exception as e:
+                if not isinstance(e, RVCError):
+                    log_error(traceback.format_exc())
+                log_error("Character voice conversion failed: %s" % e)
+                self.post(self.on_convert_failed, rvc["voice"], str(e))
+        else:
+            self.post(self.set_status, tr("Character voice is still loading. Used your regular speaker."))
+        return audio, sr
+
+    def on_convert_failed(self, vid, err):
+        """A conversion failed (e.g. the worker crashed): say so, and restart it, but not over and over."""
+        rtts_diag.event("convert_failed", character=vid, error=str(err)[:160],
+                        worker_alive=self.character.worker.alive())
+        self.set_char_info(tr("The last message couldn't be converted (%s). It used your regular speaker.")
+                           % err, warn=True)
+        self.set_status(tr("Character voice failed. The last message used your regular speaker."))
+        now = time.time()
+        self.char_restarts = [t for t in self.char_restarts if now - t < 300] + [now]
+        if vid == self.char_id() and len(self.char_restarts) <= 3 and not self.character.worker.alive():
+            self.on_char_change()              # starts the worker again (its info line says so)
+            self.set_status(tr("Restarting the character voice. The last message used your regular speaker."))
+
+    def import_character(self):
+        """Import an RVC voice: pick its .pth (and .index), name it, then check + copy it in the background."""
+        from tkinter import filedialog, simpledialog
+        if self.rvc_problem or self.char_busy:
+            return
+        pth = filedialog.askopenfilename(parent=self.root, title=tr("%s - Pick an RVC voice model (.pth)") % APP_TITLE,
+                                         filetypes=[(tr("RVC voice model"), "*.pth"), (tr("All files"), "*.*")])
+        if not pth:
+            return
+        index = find_index_file(pth)
+        if index is None:
+            if messagebox.askyesno(APP_TITLE, tr("No .index file was found next to the model. Pick it yourself?\n\n"
+                                                 "The .index makes the voice sound more like the character. "
+                                                 "Without it the voice still works."), parent=self.root):
+                index = filedialog.askopenfilename(parent=self.root, initialdir=str(Path(pth).parent),
+                                                   title=tr("%s - Pick the voice's .index file") % APP_TITLE,
+                                                   filetypes=[(tr("RVC index"), "*.index"), (tr("All files"), "*.*")]) or None
+        name = simpledialog.askstring(APP_TITLE, tr("Name for this character voice:"), initialvalue=guess_name(pth),
+                                      parent=self.root)
+        if name is None:
+            return
+        name = name.strip()[:40] or guess_name(pth)
+        self.char_busy = True
+        self.update_char_buttons()
+        self.set_char_info(tr("Checking and importing %s ...") % os.path.basename(pth))
+
+        def work():
+            try:
+                vid = self.character.import_voice(pth, index, name)
+            except Exception as e:
+                if not isinstance(e, RVCError):
+                    log_error(traceback.format_exc())
+                self.post(self.on_import_done, None, str(e))
+                return
+            self.post(self.on_import_done, vid, None)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_import_done(self, vid, err):
+        self.char_busy = False
+        if err:
+            self.update_char_buttons()
+            self.set_char_info(tr("Import failed: %s") % err, warn=True)
+            messagebox.showerror(APP_TITLE, tr("That voice couldn't be imported.\n\n%s") % err)
+            if not self.char_id():                 # the worker was only started to check the file
+                threading.Thread(target=self.character.deactivate, daemon=True).start()
+            return
+        self.fill_char_list(prefer=vid)
+        self.on_char_change()
+        self.set_status(tr("Imported %s") % self.v_char.get().strip())
+
+    def remove_character(self):
+        vid = self.char_id()
+        if not vid or self.char_busy:
+            return
+        name = self.v_char.get().strip()
+        if not messagebox.askyesno(APP_TITLE, branded("Remove the character voice %s from RTTS?\n\nThis deletes RTTS's copy "
+                                                 "of it. Your original .pth and .index files are not touched.") % name,
+                                   icon="warning", default="no"):
+            return
+        self.char_busy = True
+        self.update_char_buttons()
+
+        def work():
+            err = None
+            try:
+                self.character.deactivate()
+                self.character.library.remove(vid)
+            except Exception as e:
+                log_error(traceback.format_exc())
+                err = str(e)
+            self.post(self.on_remove_done, err)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_remove_done(self, err):
+        self.char_busy = False
+        self.fill_char_list(prefer="")
+        self.on_char_change(startup=True)          # already off: just show it
+        if err:
+            messagebox.showerror(APP_TITLE, tr("Couldn't remove it.\n\n%s") % err)
+
+    def fill_profile_list(self, prefer=None):
+        names = self.profiles.names()
+        self.cb_profile["values"] = names
+        want = self.v_profile.get() if prefer is None else prefer
+        self.v_profile.set(want if want in names else "")
+
+    def current_profile(self):
+        return {"rvc_voice": self.char_id(), "pitch": round(self.v_pitch.get()), "index": round(self.v_index.get()),
+                "protect": round(self.rvc_protect * 100), "speed": round(self.v_speed.get()),
+                "model": self.current_entry()["id"], "voice": self.voice_id(), "language": self.language(),
+                "translate": bool(self.v_translate.get()), "translate_to": self.tr_target_key(),
+                "tone": self.tone_key()}
+
+    def save_profile(self):
+        """Save the character voice, pitch, index strength, speed and base voice under a name."""
+        from tkinter import simpledialog
+        default = self.v_profile.get() or (self.v_char.get().strip() if self.char_id() else tr("My voice"))
+        name = simpledialog.askstring(APP_TITLE, tr("Save the character, pitch, index, speed and base voice as the "
+                                                    "profile:"), initialvalue=default, parent=self.root)
+        if not name or not name.strip():
+            return
+        name = name.strip()[:40]
+        if name in self.profiles.names() and name != self.v_profile.get():
+            if not messagebox.askyesno(APP_TITLE, tr("Replace the profile %s?") % name, default="no"):
+                return
+        try:
+            self.profiles.save(name, self.current_profile())
+        except Exception as e:
+            messagebox.showwarning(APP_TITLE, tr("Couldn't save the profile.\n\n%s") % e)
+            return
+        self.fill_profile_list(prefer=name)
+        self.set_status(tr("Profile %s saved") % name)
+
+    def delete_profile(self):
+        name = self.v_profile.get()
+        if not name or not messagebox.askyesno(APP_TITLE, tr("Delete the profile %s?") % name, default="no"):
+            return
+        try:
+            self.profiles.delete(name)
+        except Exception as e:
+            messagebox.showwarning(APP_TITLE, tr("Couldn't delete the profile.\n\n%s") % e)
+        self.fill_profile_list(prefer="")
+
+    def on_profile_change(self):
+        """A profile was picked: apply its base voice, speed, character voice, pitch and index strength."""
+        p = self.profiles.get(self.v_profile.get())
+        if not p:
+            return
+        lang = p.get("language") if p.get("language") in LANGUAGE_NAMES else self.language()
+        entry = CATALOG_BY_ID.get(p.get("model")) or self.current_entry()
+        if entry is not self.current_entry() and self.needs_large_confirm(entry) and not self.confirm_large_model(entry):
+            entry = self.current_entry()
+        self.v_model.set(model_label(entry))
+        self.show_language(lang, prefer_voice=str(p.get("voice") or ""))
+        self.wanted_voice = str(p.get("voice") or "")
+        self.update_info()
+        self.request_engine()
+        if "translate" in p:                   # (profiles saved before session 6 leave it as it is)
+            self.v_translate.set(bool(p.get("translate")))
+        if "translate_to" in p:                # (... and before session 8)
+            self.set_tr_target(p.get("translate_to"))
+        self.update_translation()
+        if "tone" in p:                        # (profiles saved before session 7 leave it as it is)
+            self.set_tone(p.get("tone"))
+            self.update_tone_state()
+        self.v_speed.set(min(160, max(60, self._int(p.get("speed"), 100))))
+        self.on_slider()
+        self.v_pitch.set(min(24, max(-24, self._int(p.get("pitch"), 0))))
+        self.v_index.set(min(100, max(0, self._int(p.get("index"), 75))))
+        self.rvc_protect = min(50, max(0, self._int(p.get("protect"), 33))) / 100.0
+        self.on_char_slider()
+        vid = str(p.get("rvc_voice") or "")
+        if vid and self.character.library.get(vid) is None:
+            messagebox.showwarning(APP_TITLE, branded("This profile's character voice isn't in RTTS any more, so the "
+                                                 "profile was loaded without it."))
+            vid = ""
+        if vid != self.char_id() or (vid and self.character.voice_id != vid):
+            self.fill_char_list(prefer=vid)
+            self.on_char_change()
+        self.set_status(tr("Profile %s loaded") % self.v_profile.get())
+
+    def on_stream_change(self):
+        self.rvc_streaming = bool(self.v_stream.get())
+        self.save_ui_prefs()
+        if self.char_id():
+            self.on_char_change()                  # prepares (or drops) streaming for the voice
+
+    # ---------------- RTTS Custom: session diagnostics (rtts_diag) ----------------
+    def on_diag_change(self):
+        self.diag_saved = bool(self.v_diag.get())
+        self.save_ui_prefs()
+        self.apply_diagnostics()
+
+    def apply_diagnostics(self):
+        """Start or stop the diagnostics recorder to match the setting (or --diagnostics for this run)."""
+        want = self.diag_saved or DIAG_FORCED
+        if want and not rtts_diag.enabled():
+            rtts_diag.KNOWN_TAGS = set(KNOWN_TAGS)
+            d = rtts_diag.start(DIAG_DIR, info=self.diag_info(), pids_fn=self.diag_pids)
+            if d is None:
+                self.set_status(tr("Couldn't start the diagnostics recorder"))
+                want = False
+        elif not want and rtts_diag.enabled():
+            rtts_diag.stop("turned off")
+        self.v_diag.set(bool(want))
+
+    def diag_info(self):
+        """The session record: versions and the settings that change speed (no device or voice-file names)."""
+        try:
+            entry = self.current_entry()
+        except Exception:
+            entry = {}
+        return {"app": APP_VERSION, "commit": git_commit(), "frozen": FROZEN, "forced": DIAG_FORCED,
+                "model": entry.get("id"), "voice": self.voice_id() if entry else None,
+                "character": self.char_id() or None, "preset": self.perf_preset, "rvc_streaming": self.rvc_streaming,
+                "interrupt": bool(self.v_interrupt.get()), "speed": round(self.v_speed.get()),
+                "speakers_too": bool(self.v_mon.get()), "lead_s": LEAD_SILENCE, "tail_s": TAIL_SILENCE,
+                "translate": bool(self.v_translate.get()) if hasattr(self, "v_translate") else False,
+                "translate_to": self.tr_target_key() if hasattr(self, "v_tr_target") else None,
+                "language": self.language() if hasattr(self, "v_lang") else None,
+                "idle_release_s": os.environ.get("RTTS_TTS_IDLE_RELEASE") or "20"}
+
+    def diag_pids(self):
+        """{name: pid} of RTTS and the helpers that are running (the venv launchers' real worker processes)."""
+        out = {"app": os.getpid()}
+        eng = self.engine
+        w = getattr(eng, "worker", None)
+        if w is not None and getattr(w, "pid", None) and w.alive():
+            out["tts"] = w.pid
+        if getattr(eng, "proc", None) is not None:
+            out["llama"] = eng.proc.pid
+        tpid = self.translator.pid()
+        if tpid:
+            out["translate"] = tpid
+        cw = self.character.worker
+        if cw.alive():
+            pid = cw.info.get("pid")
+            if not pid:                                  # an older RVC worker doesn't say: its launcher's child
+                key = cw.proc.pid
+                if getattr(self, "_rvc_pid", (None, None))[0] != key:
+                    self._rvc_pid = (key, rtts_diag.child_pid(key))
+                pid = self._rvc_pid[1]
+            out["rvc"] = pid
+        return out
+
+    # ---------------- RTTS Custom (session 7): Resource Protection (rtts_guard) ----------------
+    def on_guard_change(self):
+        self.guard_on = bool(self.v_guard.get())
+        self.save_ui_prefs()
+        self.apply_guard()
+
+    def apply_guard(self):
+        """Start or stop the watch to match the setting. Its thread opens the card's counters itself; stopping waits
+        for that thread, so it is done off the Tk thread."""
+        want = bool(self.guard_on) and CUSTOM_BUILD and not self.closing
+        if want and self.guard is None:
+            g = rtts_guard.Guard(self.guard_state, lambda notice: self.post(self.show_guard_notice, notice))
+            g.start()
+            self.guard = g
+        elif not want and self.guard is not None:
+            g, self.guard = self.guard, None
+            self.close_guard_notice()
+            threading.Thread(target=g.stop, daemon=True).start()
+
+    def guard_state(self):
+        """What Resource Protection needs from RTTS, read on the guard's thread: attributes only (never a worker's
+        request lock, never Tk). "running": RTTS is in use (Start on, speaking, or a message in the last minutes)."""
+        pids = self.diag_pids()
+        eng = self.engine
+        w = getattr(eng, "worker", None)
+        stall = w.stall_s() if w is not None and hasattr(w, "stall_s") else 0.0
+        info = getattr(eng, "info", None) or {}
+        entry = getattr(eng, "entry", None) or {}
+        loading = bool(self.loading) or getattr(self.character, "state", "") == "loading" or bool(self.char_busy)
+        active = (bool(self.running) or self.speaking or self._streams > 0
+                  or time.time() - self.last_job_t < rtts_guard.RECENT_S)
+        return {"pids": {"tts": pids.get("tts") or pids.get("llama"), "rvc": pids.get("rvc")}, "stall_s": stall,
+                "loading": loading, "running": active,
+                "cpu": str(info.get("device") or entry.get("device") or "").lower() == "cpu"}
+
+    def guard_options(self):
+        """The voice engines RTTS could switch to without changing the language (so translation keeps its target):
+        installed here (files, environment, the int8 kernel), not the current one, with the voice each would use."""
+        lang = self.language()
+        current = self.loaded_entry or self.current_entry()
+        voice = self.voice_id()
+        kernel = any((APP_DIR / "tts_worker" / "kernels").glob("rtts_w8a16*.pyd"))
+        out = {}
+        for e in models_for(lang):
+            if e is current or e["id"] not in rtts_guard.CARD_MB or e["kind"] == "orpheus":
+                continue
+            if str((e.get("options") or {}).get("weights", "")).lower() == "int8" and not kernel:
+                continue                          # (without its kernel it loads the normal weights: no saving)
+            if e["kind"] == "worker":
+                env = rtts_tts.ENVIRONMENTS.get(e.get("engine"))
+                if not env or not (APP_DIR / env / "Scripts" / "python.exe").is_file():
+                    continue
+            pairs = catalog_voices(e, lang)
+            if not pairs:
+                continue
+            ids = [vid for vid, _label in pairs]
+            pick = voice if voice in ids else ids[0]
+            files = entry_files(e, pick)
+            if files and not files_ready(files):
+                continue
+            out[e["id"]] = {"name": e["name"], "voice": pick, "voice_label": voice_display(dict(pairs)[pick]),
+                            "same_voice": pick == voice}
+        return out
+
+    def show_guard_notice(self, notice):
+        """On the Tk thread: the card stayed overloaded. One small notice that never takes the keyboard, with a
+        lighter engine to switch to (if one is installed), Pause speech and Continue anyway."""
+        g = self.guard
+        if self.closing or g is None:
+            return
+        if self.guard_notice is not None:          # (the monitor never sends two; just in case)
+            return
+        current = self.loaded_entry or self.current_entry()
+        rec = None
+        try:
+            rec = rtts_guard.recommend(current["id"], (notice.get("ded") or {}).get("tts") or None,
+                                       self.guard_options(), notice.get("total"), notice.get("used"))
+        except Exception:
+            log_error(traceback.format_exc())
+        tone_lost = bool(rec) and self.tone_key() != "off" and self.tone_supported(current) and \
+            not self.tone_supported(CATALOG_BY_ID[rec["id"]])
+        lines = rtts_guard.notice_lines(notice, branded) + rtts_guard.suggestion_lines(rec, branded, tone_lost)
+        buttons = []
+        if rec:
+            buttons.append(("switch", tr("Switch to %s") % rec["name"], lambda: self.guard_answer("switch", rec)))
+        buttons += [("pause", tr("Pause speech"), lambda: self.guard_answer("pause")),
+                    ("continue", tr("Continue anyway"), lambda: self.guard_answer("continue"))]
+        self.guard_last = {"notice": notice, "rec": rec, "lines": lines}
+        try:
+            self.guard_notice = rtts_guard.Notice(
+                self.root, branded("RTTS: the graphics card is overloaded"), lines, buttons,
+                footer=branded("A precaution, not a guarantee: graphics driver problems can have causes RTTS can't see."),
+                on_timeout=lambda: self.guard_answer("ignored"))
+        except Exception:
+            log_error(traceback.format_exc())
+            self.guard_notice = None
+            g.answered("ignored")
+            return
+        log_error("Resource Protection: notice (%s for %s s; suggestion %s)" % (
+            ", ".join("%s %s" % kv for kv in sorted((notice.get("reasons") or {}).items())), notice.get("seconds"),
+            (rec or {}).get("id")))
+        rtts_diag.event("guard_notice", reasons=notice.get("reasons"), seconds=notice.get("seconds"),
+                        free_mb=notice.get("free"), suggestion=(rec or {}).get("id"))
+
+    def guard_answer(self, choice, rec=None):
+        """The notice was answered ("switch", "pause", "continue") or hid itself unanswered ("ignored")."""
+        self.guard_notice = None
+        g = self.guard
+        if g is not None:
+            g.answered(choice)
+        rtts_diag.event("guard_choice", choice=choice, suggestion=(rec or {}).get("id"))
+        if choice == "switch" and rec:
+            self.guard_switch(rec)
+        elif choice == "pause":
+            self.guard_pause()
+
+    def guard_switch(self, rec):
+        """Switch to the suggested model the way picking it in the menu does: the old model is released before the
+        new one loads (request_engine -> _load_engine). The language and the character voice stay; the voice is
+        the same speaker when that model has it (the notice said which)."""
+        e = CATALOG_BY_ID.get(rec.get("id"))
+        lang = self.language()
+        if e is None or self.closing or e not in models_for(lang):
+            return
+        self.v_model.set(model_label(e))
+        self.chosen_entry = e
+        self.fill_voice_list(catalog_voices(e, lang), prefer=rec.get("voice"))
+        self.update_info()
+        self.request_engine()
+        self.status_note = (tr("switched to %s by Resource Protection; Save Settings keeps it") % e["name"],
+                            time.time() + 120, e["name"])
+
+    def guard_pause(self):
+        """Stop speaking chat (like the Stop button) until the player presses Start again."""
+        self.last_job_t = 0.0
+        self.stop_app()
+        self.set_status(branded("Speech paused by Resource Protection. Press Start when you want RTTS to speak again."))
+
+    def close_guard_notice(self):
+        n, self.guard_notice = self.guard_notice, None
+        if n is not None:
+            n.close()
+
+    def make_diag_report(self):
+        """benchmarks\\session_report.py on the newest session file (with RTTS's own Python), then open it."""
+        py = APP_DIR / ".venv" / "Scripts" / "python.exe"
+        script = APP_DIR / "benchmarks" / "session_report.py"
+        if not (py.is_file() and script.is_file()):
+            messagebox.showinfo(APP_TITLE, tr("The report maker isn't in this folder (benchmarks\\session_report.py). "
+                                              "The diagnostics files are in:\n%s") % DIAG_DIR)
+            return
+        try:
+            subprocess.Popen([str(py), "-I", str(script), "--latest", "--open"], cwd=str(APP_DIR),
+                             creationflags=0x08000000 if IS_WIN else 0)
+            self.set_status(tr("Making the diagnostics report ..."))
+        except Exception as e:
+            self.set_status(tr("Couldn't make the report: %s") % e)
+
+    def on_preset_change(self, _event=None):
+        label = self.cb_preset.get()
+        self.perf_preset = next((k for k, lbl in rtts_stream.PRESET_CHOICES if tr(lbl) == label), "auto")
+        self.save_ui_prefs()
+        self.apply_priority()                      # every chunk size is already prepared: nothing reloads
+
+    def on_rvc_device_change(self, _event=None):
+        label = self.cb_rvc_device.get()
+        key = next((k for k, lbl in RVC_DEVICES if tr(lbl) == label), "auto")
+        if key == self.rvc_device:
+            return
+        self.rvc_device = key
+        self.save_ui_prefs()
+        if self.char_id():
+            self.on_char_change()                  # loads it again on the new device
+
+    def open_folder(self, path):
+        """Show a folder (or a file, selected in its folder) in Explorer."""
+        path = Path(path)
+        try:
+            if path.is_file():
+                subprocess.Popen(["explorer", "/select,", str(path)])
+            else:
+                path.mkdir(parents=True, exist_ok=True)
+                os.startfile(str(path))
+        except Exception as e:
+            messagebox.showwarning(APP_TITLE, tr("Couldn't open %s\n\n%s") % (path, e))
+
+    def warn_if_original_running(self):
+        """With the regular RTTS also running, every message would be spoken twice: say so (background thread)."""
+        if not IS_WIN:
+            return
+        try:
+            out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq RTTS.exe", "/FO", "CSV", "/NH"],
+                                 capture_output=True, text=True, timeout=15, creationflags=0x08000000).stdout
+        except Exception:
+            return
+        if '"rtts.exe"' in out.lower():
+            self.post(lambda: messagebox.showwarning(
+                APP_TITLE, tr("The regular RTTS is running too. Close it while you use RPTTS, or both will "
+                              "speak your chat messages.")))
+
+    # ---------------- speed ----------------
+    def preset(self):
+        return rtts_stream.preset_settings(self.perf_preset, self.char_ratio)
+
+    def apply_priority(self):
+        """Windows priority of Orpheus's server and the RVC worker for the speed preset."""
+        level = self.preset()["priority"]
+        self.character.set_priority(level)
+        if hasattr(self.engine, "set_priority"):
+            self.engine.set_priority(level)
+
+    def keep_warm(self, reason):
+        """A chat message is being typed: wake the graphics card so the answer starts right away (it saves about
+        0.3 s after a few idle seconds). reason: "open" (chat box opened) or "typing"."""
+        if reason == "typing" and self.preset()["keep_warm"] != "typing":
+            return
+        now = time.time()
+        if now - self.warm_at < 0.9 or not self.engine_ready.is_set() or self.jobs.qsize():
+            return
+        self.warm_at = now
+        engine, character = self.engine, self.character
+        use_character = bool(self.char_id())
+
+        def work():
+            if hasattr(engine, "prewarm"):
+                engine.prewarm()
+            if use_character:
+                character.warm()
+
+        threading.Thread(target=work, daemon=True).start()
+
+    # ---------------- RTTS Custom (session 6): "Translate my speech" ----------------
+    TR_NAMES = {"en": "English", "es": "Spanish", "fr": "French", "pt": "Portuguese", "de": "German", "hi": "Hindi",
+                "ru": "Russian", "ar": "Arabic", "zh": "Mandarin Chinese", "ja": "Japanese", "pl": "Polish"}
+    TR_TARGET_NAMES = {"pl": "Polski"}          # (session 8) Into: names of languages that aren't a voice language
+
+    def tr_target_choices(self):
+        """Voice > Into: [(key, label)]: the voice's own language (as before), then every language there is a
+        translator for (rtts_translate.PAIRS), by its own name like the Language list."""
+        out = [("voice", tr("Same as the voice"))]
+        for src, tgt in rtts_translate.PAIRS:
+            if src == rtts_translate.SOURCE and tgt not in dict(out):
+                out.append((tgt, LANGUAGE_NAMES.get(tgt) or self.TR_TARGET_NAMES.get(tgt, tgt)))
+        return out
+
+    def tr_target_key(self):
+        label = self.v_tr_target.get() if hasattr(self, "v_tr_target") else ""
+        return next((key for key, lbl in self.tr_target_choices() if lbl == label), "voice")
+
+    def set_tr_target(self, key):
+        choices = dict(self.tr_target_choices())
+        self.v_tr_target.set(choices.get(key, choices["voice"]))
+
+    def translation_target(self):
+        """The language messages are translated into: Voice > Into, or the voice's language ("Same as the voice")."""
+        key = self.tr_target_key()
+        return self.language() if key == "voice" else key
+
+    def on_tr_target_change(self, _event=None):
+        self.update_translation()
+        self.on_translate_state(*self.tr_state)      # (the note names the language at once)
+
+    def translating(self):
+        """The language to translate into when translation is on and has something to do for it, else None."""
+        if not self.v_translate.get():
+            return None
+        lang = self.translation_target()
+        return lang if lang == rtts_translate.SOURCE or rtts_translate.model_for(lang) else None
+
+    def update_translation(self):
+        """Tell the translator what the box and the language say (it starts / swaps / ends its worker on its own
+        thread; nothing here waits)."""
+        if not hasattr(self, "v_translate"):
+            return
+        on, lang = bool(self.v_translate.get()), self.translation_target()
+        self.translator.configure(on, lang)
+        if not on:
+            self.on_translate_state("off", "")
+            return
+        mid = rtts_translate.model_for(lang)
+        if mid and not rtts_translate.installed(MODEL_DIR, mid) and mid not in self.tr_asked:
+            self.tr_asked.add(mid)
+            self.root.after(50, lambda: self.offer_translation_model(mid))
+
+    def on_translate_toggle(self):
+        self.update_translation()
+
+    def offer_translation_model(self, mid):
+        """The language's translation model isn't here yet: ask once, then download and prepare it."""
+        if self.closing or not self.v_translate.get() or rtts_translate.model_for(self.translation_target()) != mid:
+            return
+        m = rtts_translate.MODELS[mid]
+        name = self.TR_NAMES.get(m["tgt"], m["tgt"])
+        ok = messagebox.askyesno(APP_TITLE, tr(
+            "Translate what you type into %s on this PC?\n\nThis downloads the %s translation model once: %s, %s, "
+            "%d MB (about %d MB on disk once prepared). After that translation works offline, on the processor "
+            "(no graphics card memory), using about %d MB of memory while it is on.") % (
+            name, name, m["name"], tr("licence %s") % m["licence"], round(rtts_translate.download_mb(mid)),
+            m.get("disk_mb", 0), m.get("ram_mb", 0)), parent=self.root)
+        if not ok:
+            self.v_translate.set(False)
+            self.update_translation()
+            self.set_status(tr("Translation is off (the model wasn't downloaded)"))
+            return
+
+        def fetch(files):
+            rs = [remote(f["name"], f["url"], f["size"], f.get("sha"), unpack=f.get("unpack")) for f in files]
+            self.post(self.show_progress_row, True)
+            try:
+                ensure_files(rs, m["name"], lambda t: self.post(self.set_status, t),
+                             lambda p: self.post(self.download_progress, p), cancelled=lambda: self.closing,
+                             speed=lambda s: self.post(self.set_speed, s))
+            finally:
+                self.post(self.show_progress_row, False)
+        self.translator.install(mid, fetch)
+
+    def on_translate_state(self, state, detail):
+        """The line under the language: what translation is doing (Tk thread)."""
+        self.tr_state = (state, detail)
+        if not hasattr(self, "lbl_tr"):
+            return
+        lang = self.translation_target()
+        name = self.TR_NAMES.get(lang, LANGUAGE_NAMES.get(lang, lang))
+        m = rtts_translate.MODELS.get(detail) or {}
+        warn = False
+        if state == "off" or not self.v_translate.get():
+            self.tr_row.grid_remove()
+            return
+        if state == "ready":
+            text = tr("Translating English into %s on this PC (%s).") % (name, m.get("name", detail).split(" (")[0])
+            # (session 8) Into a language the model has no voice for: it tries (Qwen3-TTS in its automatic mode)
+            entry = self.current_entry()
+            if lang != self.language() and not speaks_language(entry, lang):
+                text += " " + tr("%s doesn't officially speak %s: it will try (experimental pronunciation).") % (
+                    entry["name"], name)
+        elif state == "loading":
+            text = tr("Translation: loading %s ...") % m.get("name", detail)
+        elif state == "passthrough":
+            text = tr("English is spoken as typed (nothing to translate).")
+        elif state == "unsupported":
+            text = tr("Translation isn't available for %s yet: messages are spoken as typed.") % name
+            warn = True
+        elif state == "missing":
+            text = tr("The %s translation model isn't downloaded: messages are spoken in English.") % name
+            warn = True
+        elif state == "installing":
+            text = tr("Downloading the %s translation model ...") % name
+        elif state == "converting":
+            text = tr("Preparing the %s translation model ...") % name
+        else:
+            text = tr("Translation isn't working: %s. Messages are spoken in English.") % detail
+            warn = True
+        failed = getattr(self, "tr_failed", None)
+        if failed and state == "ready" and time.time() - failed[1] < 120:
+            text += " " + tr("Last failure: %s at %s (spoken in English).") % (failed[0], time.strftime(
+                "%H:%M:%S", time.localtime(failed[1])))
+            warn = True
+        self.v_tr_note.set(text)
+        self.lbl_tr.configure(style="Warn.TLabel" if warn else "Hint.TLabel")
+        self.tr_row.grid()
+
+    def translation_for(self, text):
+        """At Enter: start translating the finished message (a queued message is translated while the one before
+        it plays). Returns (text, Pending or None): English passthrough applies English dictionary entries here;
+        a message with nothing English to translate (only sounds / tags) is left alone."""
+        lang = self.translating()
+        if lang is None:
+            return text, None
+        if lang == rtts_translate.SOURCE:
+            return rtts_translate.apply_passthrough(text, self.dictionary.for_language(lang)), None
+        plain, _tags = rtts_translate.without_tags(text)
+        if not rtts_translate.LATIN.search(plain):
+            return text, None
+        return text, self.translator.submit(text, lang, self.dictionary.for_language(lang), self.gen)
+
+    @staticmethod
+    def english_voice(engine, voice):
+        """The same voice speaking English (the fallback for a failed translation): Qwen3-TTS "ja/vivian" ->
+        "en/vivian", eSpeak "cmn+f3" -> "en-us+f3"; otherwise the voice as it is."""
+        ids = getattr(engine, "voice_ids", ()) or ()
+        if "/" in voice:
+            cand = "en/" + voice.split("/", 1)[1]
+            if cand in ids:
+                return cand
+        if isinstance(engine, ESpeakEngine):
+            variant = voice.partition("+")[2]
+            cand = "en-us+" + variant if variant else "en-us"
+            if cand in ids:
+                return cand
+        return voice
+
+    TR_REASONS = {"timeout": "it took too long", "unreliable": "the translation looked broken",
+                  "missing": "the model isn't downloaded", "unsupported": "no translator for this language"}
+
+    def finish_translation(self, job, engine, voice, trace):
+        """The message's translation (started at Enter): wait for it if it isn't ready yet. On failure the typed
+        English is spoken with the voice's English setting, and the status bar says so. Returns the voice."""
+        p = job["translate"]
+        t0 = time.perf_counter()
+        while not p.wait(0.05):
+            if self.closing or job["gen"] != self.gen:
+                return voice
+            if time.perf_counter() - t0 > rtts_translate.WAIT_S:
+                break
+        rep = dict(p.report or {})
+        fields = {"tr_lang": p.lang, "tr_wait_s": round(time.perf_counter() - t0, 4),
+                  "tr_total_s": round((p.t_end or time.perf_counter()) - p.t_submit, 4)}
+        if p.t_start is not None:
+            fields["tr_queue_s"] = round(p.t_start - p.t_submit, 4)
+        for k in ("model", "cold", "worker_ms", "cpu_ms", "calls", "units", "inner_tags", "tags", "protected",
+                  "replaced", "fallback_style", "fallback_split", "suspect_retry", "suspect_left", "chars_in",
+                  "chars_out", "tok_in", "tok_out", "limit"):
+            if k in rep:
+                fields["tr_" + k] = rep[k]
+        if p.done.is_set() and p.error is None and p.result:
+            job["text"] = p.result
+            fields["tr_outcome"] = "ok"
+            # RTTS Custom (session 8): the language it was translated into needn't be the voice's (Voice > Into):
+            # the same speaker in that language where the model speaks it, else the text as it is (experimental)
+            voice, engine.speech_lang = translated_voice(engine, voice, p.lang)
+            fields["tr_voice"] = voice
+            if engine.speech_lang:
+                fields["tr_speech_lang"] = engine.speech_lang
+            if p.t_end is not None:
+                trace.mark("translated", at=p.t_end)
+            self.post(self.note_translation, job.get("original", ""), p.result)
+        else:
+            why = p.error or "timeout"
+            fields["tr_outcome"] = why
+            english = self.english_voice(engine, voice)
+            fields["tr_english_voice"] = english != voice
+            voice = english
+            reason = tr(self.TR_REASONS.get(why, why))
+            self.tr_failed = (reason, time.time())
+            self.status_note = (tr("translation failed: spoken in English"), time.time() + 12,
+                                tr("spoken in English"))
+            self.post(self.set_status, tr("Translation failed (%s): this message is spoken in English") % reason)
+            self.post(self.on_translate_state, *self.tr_state)
+            log_error("Translation failed (%s); the message was spoken in English" % why)   # (never the text)
+        trace.set(**fields)
+        return voice
+
+    def note_translation(self, original, translated):
+        """Recent Messages: the spoken translation under the message it came from (on screen only)."""
+        for item in self.recent:
+            if item[2] is None and original and (item[1].strip() == original or original in item[1]):
+                item[2] = translated
+                break
+        else:
+            self.recent.insert(0, [time.strftime("%H:%M:%S"), original, translated])
+            del self.recent[8:]
+        self.render_recent()
+
     # ---------------- speaking ----------------
-    def say(self, text, purge=None):
+    def say(self, text, purge=None, src="chat"):
         """purge=True stops what is playing first; None (chat messages) follows the "new message stops" option."""
         if purge is None:
             purge = bool(self.v_interrupt.get())
@@ -3526,32 +5439,500 @@ class App:
         if self.engine is None and not self.loading:
             self.set_status(tr("No voice engine is loaded - pick a model to try again"))
             return
+        if isinstance(self.engine, (KokoroEngine, ESpeakEngine, PiperEngine, OrpheusEngine)):
+            try:                    # a message of tags the engine can't voice: say so now, nothing to queue
+                if isinstance(self.engine, OrpheusEngine):
+                    chat_tags(text, ORPHEUS_TAGS, "<%s>", ORPHEUS_TAG_ALIASES)
+                else:
+                    chat_tags(text)
+            except ValueError:
+                self.set_status(tr("Nothing speakable in that message"))
+                return
         if purge:
             self.cancel_speech()
+        original = text
+        text, translation = self.translation_for(text)      # RTTS Custom: started now, used by run_job
         speed = round(self.v_speed.get()) / 100.0
         job = {
             "text": text,
+            "original": original,
+            "translate": translation,          # rtts_translate.Pending, or None (translation off / nothing to do)
             "voice": self.voice_id(),
             "speed": min(2.0, max(0.5, speed)),
             "volume": min(1.0, max(0.0, round(self.v_volume.get()) / 100.0)),
             "devices": self.target_devices(),
             "gen": self.gen,
+            "rvc": self.character_job(),       # the character voice stage (None = off)
+            "stream": self.rvc_streaming,      # ... converted while Orpheus makes it
+            "preset": self.perf_preset,
+            "tone": self.tone_for_job(),       # RTTS Custom (session 7): the speaking tone, or None (never in the text)
         }
         if not job["devices"]:
             self.set_status(tr("No audio output device selected"))
             return
+        # RTTS Custom: this message's timeline for the diagnostics file (a no-op object when they are off)
+        job["trace"] = rtts_diag.message(src, text, queued=self.jobs.qsize(), playing=self._streams > 0,
+                                         loading=bool(self.loading), purge=bool(purge))
         self.jobs.put(job)
 
     def test_speak(self):
-        self.say(self.v_test.get(), purge=True)
+        self.say(self.v_test.get(), purge=True, src="test")
+
+    # ---------------- RTTS Custom: the Info window (Tags, Translation) ----------------
+    def open_tags(self):
+        self.open_info("tags")
+
+    def open_info(self, tab=None):
+        """Tabs: Tags (what each voice model does with chat tags, from rtts_tags, checked against the engines' own
+        tables; clicking a tag puts it in the Test box) and Translation ("Translate my speech")."""
+        if getattr(self, "tags_win", None) is not None and self.tags_win.winfo_exists():
+            if tab is not None:
+                self.info_nb.select(INFO_TABS.get(tab, 0))
+            self.tags_win.lift()
+            self.tags_win.focus_force()
+            return
+        w = tk.Toplevel(self.root)
+        self.tags_win = w
+        w.title(tr("%s - Info") % APP_TITLE)
+        w.resizable(False, True)
+        w.transient(self.root)
+        self.apply_icon(w)
+        frame = ttk.Frame(w, padding=(12, 8, 12, 8))
+        frame.grid(row=0, column=0, sticky="nsew")
+        w.rowconfigure(0, weight=1)
+        frame.rowconfigure(0, weight=1)
+        self.info_nb = nb = ttk.Notebook(frame)
+        nb.grid(row=0, column=0, sticky="nsew")
+        outer = ttk.Frame(nb, padding=(8, 8, 8, 4))
+        nb.add(outer, text=tr("Tags"))
+        tr_tab = ttk.Frame(nb, padding=(8, 8, 8, 4))
+        nb.add(tr_tab, text=tr("Translation"))
+        ttk.Button(frame, text=tr("Close"), command=w.destroy).grid(row=1, column=0, sticky="e", pady=(6, 0))
+        self.build_translation_tab(tr_tab)
+        setup = ttk.Frame(nb, padding=16)
+        nb.add(setup, text=tr("Setup guide"))
+        for title, detail in (
+            ("1   Pick a speaker", "Open Voice. Speaking language filters the engines. The engine makes the speech "
+             "and Speaker chooses who you hear. Type a short line and press Speak to try it."),
+            ("2   Connect Roblox", "Open Audio & chat. Install VB-Cable with Get VB-Cable if needed, restart Windows "
+             "and refresh devices. Select CABLE Input here. In Roblox, select CABLE Output as the microphone and "
+             "enable voice chat. For private playback, choose your headphones here instead."),
+            ("3   Check the sound", "Use Speak again. Turn on speaker playback if you want to hear yourself too. "
+             "If friends hear nothing, check the selected microphone and whether Roblox is muted."),
+            ("4   Start chatting", "Match the chat key in Audio & chat to your Roblox key. Press Start, open chat "
+             "in Roblox, type and press Enter. Stop pauses chat speech. Change shortcuts in Settings."),
+            ("5   Make it yours", "Character voices can change the sound of your speaker. For Polish, turn on "
+             "Translate my speech in Voice and choose Polski under Into. Use Save Settings to keep your choices.")
+        ):
+            ttk.Label(setup, text=tr(title), style="Title.TLabel").pack(anchor="w")
+            ttk.Label(setup, text=tr(detail), wraplength=self.wrap_px(450), justify="left").pack(
+                anchor="w", pady=(3, 14))
+        if CUSTOM_BUILD:
+            about = ttk.Frame(nb, padding=16)
+            nb.add(about, text=tr("About RPTTS"))
+            self.build_about_tab(about)
+
+        outer.rowconfigure(2, weight=1)
+        top = ttk.Frame(outer)
+        top.grid(row=0, column=0, sticky="w")
+        ttk.Label(top, text=tr("Voice model:")).pack(side="left")
+        self.cb_tags = ttk.Combobox(top, values=[tr(name) for _k, name, _m in rtts_tags.GROUPS], state="readonly",
+                                    width=30)
+        self.cb_tags.pack(side="left", padx=(8, 0))
+        self.v_tags_note = tk.StringVar()
+        ttk.Label(outer, textvariable=self.v_tags_note, style="Hint.TLabel", wraplength=560, justify="left").grid(
+            row=1, column=0, sticky="w", pady=(6, 4))
+        box = ttk.Frame(outer, style="Field.TFrame", padding=2 * pixel_scale(w))
+        box.grid(row=2, column=0, sticky="nsew")
+        box.rowconfigure(0, weight=1)
+        box.columnconfigure(0, weight=1)
+        self.tags_text = tk.Text(box, height=24, width=78, wrap="word", font=ui_font(), relief="flat", borderwidth=0,
+                                 highlightthickness=0, padx=6, pady=4, cursor="arrow")
+        sb = ttk.Scrollbar(box, orient="vertical", command=self.tags_text.yview)
+        self.tags_text.configure(yscrollcommand=sb.set)
+        self.tags_text.grid(row=0, column=0, sticky="nsew")
+        sb.grid(row=0, column=1, sticky="ns")
+        self.tags_text.tag_configure("head", font=ui_font(bold=True), spacing1=8, spacing3=2)
+        col = 130 * pixel_scale(w)                 # the descriptions' column
+        self.tags_text.configure(tabs=(col,))
+        self.tags_text.tag_configure("what", lmargin2=col)
+        self.tags_text.tag_bind("link", "<Enter>", lambda e: self.tags_text.configure(cursor="hand2"))
+        self.tags_text.tag_bind("link", "<Leave>", lambda e: self.tags_text.configure(cursor="arrow"))
+        self.tags_text.tag_bind("link", "<Button-1>", self.on_tag_click)
+        ttk.Label(outer, text=tr("Type tags in chat as [laugh] or <laugh>. Click a tag to add it to the Test box."),
+                  wraplength=560, justify="left").grid(row=3, column=0, sticky="w", pady=(6, 0))
+        current = (self.loaded_entry or self.current_entry())["id"]
+        keys = [k for k, _n, _m in rtts_tags.GROUPS]
+        self.cb_tags.current(keys.index(rtts_tags.group_for(current)))
+        self.cb_tags.bind("<<ComboboxSelected>>", lambda e: self.fill_tags())
+        self.fill_tags()
+        nb.select(INFO_TABS.get(tab, 0))
+        self.root.update_idletasks()
+        w.geometry("+%d+%d" % (self.root.winfo_x() + 60, self.root.winfo_y() + 60))
+        self.apply_theme()
+        w.focus_force()
+
+    TRANSLATION_HELP = [
+        ("head", "Translating what you type"),
+        ("text", "In Voice, tick \"Translate my speech\", pick the language under \"Into\" "
+                 "and type in English as usual. When you press Enter, RTTS translates the finished message on this "
+                 "PC, and your voice (and character voice) speaks the translation. Nothing is translated while you "
+                 "are still typing. Untick the box to speak exactly what you type again; both work at once, without "
+                 "restarting RTTS."),
+        ("head", "Languages"),
+        ("text", "English to Japanese (日本語): FuguMT. English to Mandarin Chinese (中文, simplified characters): "
+                 "OPUS-MT. English to Polish (Polski): OPUS-MT. \"Into: Same as the voice\" translates into the "
+                 "language picked under Language, as before: English is spoken as typed, and the languages there "
+                 "that have no translator yet are spoken as typed (RTTS says so). Japanese is spoken natively by the "
+                 "Qwen3-TTS models; Mandarin by Qwen3-TTS, Piper (Huayan) or eSpeak; Polish by eSpeak only."),
+        ("head", "Translation and language conditioning"),
+        ("text", "Picking a language without translation only changes how the voice speaks: Qwen3-TTS reads your "
+                 "English words with that language's accent and rhythm (language conditioning). With translation "
+                 "on, the words themselves become that language first, then they are spoken. If a translation "
+                 "fails, that message is spoken in English with the voice's English setting, and the status bar "
+                 "says so."),
+        ("head", "Translating into a language the voice doesn't speak"),
+        ("text", "\"Into\" never changes your model, voice or character voice. A model that speaks the language uses "
+                 "its own setting for it with the same voice (a Qwen3-TTS English voice speaks a Japanese "
+                 "translation as that voice's Japanese setting). A model that doesn't is given the translated text "
+                 "to try: Qwen3-TTS reads it with the same speaker's English setting, the others as they read "
+                 "English. The pronunciation is experimental (Polish has an accent and some words come out "
+                 "wrong), and English-only voices can't read Japanese or Chinese characters (expect gibberish, "
+                 "sometimes much longer than the message). Look for the note under Into."),
+        ("head", "On your PC, offline"),
+        ("text", "Each language's model downloads once (Japanese 124 MB, Chinese 289 MB, Polish 289 MB) and is "
+                 "prepared on this PC. "
+                 "After that nothing goes over the internet: translation runs in a small helper process on the "
+                 "processor (no graphics card memory), using about 110-130 MB of memory while translation is on and "
+                 "none when it is off. Messages are never kept: each one is translated on its own and forgotten."),
+        ("head", "What to expect"),
+        ("text", "Translation is for immersion, not professional accuracy. Idioms, sarcasm, slang and radio jargon "
+                 "can come out literal or odd (\"Copy that\" may become \"copy this\"), very short exclamations can "
+                 "miss, and the voice may mispronounce some words. Chat shorthand (u, ur, idk, brb, lol ...) is "
+                 "written out before translating. Tags such as [laugh], [whispering], [laugh:long], [sing], [jsing] "
+                 "or [random] are never translated: they stay where you put them (a tag in the middle of a sentence "
+                 "moves to the nearest pause of the translated sentence), and a message of only sounds plays as it "
+                 "is."),
+        ("head", "Protected words and your own translations"),
+        ("text", "The dictionary keeps names, callsigns, factions and setting words exactly as typed (Protect), or "
+                 "puts your own translation or a spelling the voice says well in place of a word (Replace, e.g. "
+                 "Night City -> ナイトシティ for Japanese). Each entry is for all translated languages or one; an "
+                 "entry for English also applies when English is picked. Phrases of several words work, and case "
+                 "is ignored unless you tick \"Match case\". Import and Export share dictionaries as readable JSON "
+                 "files. Changes apply to the next message."),
+    ]
+
+    # RPTTS: the Info window's About tab. The same statements as the installer's "Before you install" page and the
+    # README (keep the three in step).
+    ABOUT_SECTIONS = [
+        ("A small project for roleplay",
+         "RPTTS started as a small project for roleplay, and I hope you enjoy it. It is a beta: expect rough edges, "
+         "and please report problems on its GitHub page."),
+        ("Built on RTTS",
+         "RPTTS is a custom build of RTTS (Roblox Text-to-Speech), an open-source project under the MIT licence. It "
+         "isn't made or endorsed by the RTTS team. If you like RPTTS, please support the original project on GitHub."),
+        ("Made with AI assistance",
+         "Most of RPTTS (code, tests and documentation) was made with the help of AI coding assistants: Claude Code "
+         "by Anthropic and Codex by OpenAI. The voices are AI speech models that run on this PC."),
+        ("Your data",
+         "No account, no ads, no analytics, no telemetry. Speech, translation and character voices are made on this "
+         "PC. RPTTS reads your keyboard only to catch the chat messages you type (by default only while Roblox is in "
+         "front). It goes online only for downloads you choose and, if turned on, to ask GitHub for a new version."),
+    ]
+
+    def build_about_tab(self, tab):
+        """RPTTS: version, where it comes from, how it was made and what happens to your data (Info > About)."""
+        ttk.Label(tab, text="%s %s  ·  Beta" % (APP_TITLE, RPTTS_VERSION), style="Title.TLabel").pack(anchor="w")
+        ttk.Label(tab, text=tr(APP_DESCRIPTION), style="Hint.TLabel").pack(anchor="w", pady=(0, 10))
+        for title, detail in self.ABOUT_SECTIONS:
+            ttk.Label(tab, text=tr(title), style="Bold.TLabel").pack(anchor="w")
+            ttk.Label(tab, text=tr(detail), wraplength=self.wrap_px(450), justify="left").pack(
+                anchor="w", pady=(2, 10))
+        links = ttk.Frame(tab)
+        links.pack(anchor="w", pady=(2, 0))
+        readme = APP_DIR / "README.html"      # the installed copy; from source, the README on GitHub
+        for text, target in (("README", readme.as_uri() if readme.is_file() else README_URL),
+                             ("RPTTS on GitHub", REPO_URL), ("Original RTTS project", ORIGINAL_REPO_URL)):
+            ttk.Button(links, text=tr(text), command=lambda t=target: webbrowser.open(t)).pack(
+                side="left", padx=(0, 6))
+
+    def build_translation_tab(self, tab):
+        tab.rowconfigure(0, weight=1)
+        tab.columnconfigure(0, weight=1)
+        box = ttk.Frame(tab, style="Field.TFrame", padding=2 * pixel_scale(tab))
+        box.grid(row=0, column=0, sticky="nsew")
+        box.rowconfigure(0, weight=1)
+        box.columnconfigure(0, weight=1)
+        self.tr_help = txt = tk.Text(box, height=24, width=78, wrap="word", font=ui_font(), relief="flat",
+                                     borderwidth=0, highlightthickness=0, padx=6, pady=4, cursor="arrow")
+        sb = ttk.Scrollbar(box, orient="vertical", command=txt.yview)
+        txt.configure(yscrollcommand=sb.set)
+        txt.grid(row=0, column=0, sticky="nsew")
+        sb.grid(row=0, column=1, sticky="ns")
+        txt.tag_configure("head", font=ui_font(bold=True), spacing1=8, spacing3=2)
+        txt.tag_configure("text", spacing3=2)
+        for kind, text in self.TRANSLATION_HELP:
+            txt.insert("end", branded(text) + "\n", kind)
+        txt.configure(state="disabled")
+        bf = ttk.Frame(tab)
+        bf.grid(row=1, column=0, sticky="w", pady=(6, 0))
+        ttk.Button(bf, text=tr("Dictionary..."), command=self.open_dictionary).pack(side="left")
+        ttk.Button(bf, text=tr("Translation models folder"),
+                   command=lambda: self.open_folder(MODEL_DIR / "translate")).pack(side="left", padx=(6, 0))
+
+    # ---------------- RTTS Custom: the translation dictionary ----------------
+    DICT_LANG_LABELS = [("all", "All translated languages"), ("ja", "Japanese"), ("zh", "Chinese"),
+                        ("pl", "Polish"), ("en", "English (as typed)")]
+
+    def open_dictionary(self):
+        """Protected words and custom replacements (rtts_translate.Dictionary): add, edit, remove, import, export.
+        Saved at once; the next message uses them."""
+        if getattr(self, "dict_win", None) is not None and self.dict_win.winfo_exists():
+            self.dict_win.lift()
+            self.dict_win.focus_force()
+            return
+        w = tk.Toplevel(self.root)
+        self.dict_win = w
+        w.title(tr("%s - Translation dictionary") % APP_TITLE)
+        w.transient(self.root)
+        self.apply_icon(w)
+        outer = ttk.Frame(w, padding=(12, 8, 12, 8))
+        outer.grid(row=0, column=0, sticky="nsew")
+        w.rowconfigure(0, weight=1)
+        w.columnconfigure(0, weight=1)
+        outer.rowconfigure(1, weight=1)
+        outer.columnconfigure(0, weight=1)
+        ttk.Label(outer, text=tr("Protect keeps a word or phrase exactly as typed (names, callsigns, factions). "
+                                 "Replace puts your own text in the translation (a preferred translation, or a "
+                                 "spelling the voice says well). Saved at once."), wraplength=620,
+                  justify="left").grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 6))
+        cols = ("type", "term", "replacement", "language", "case")
+        tv = ttk.Treeview(outer, columns=cols, show="headings", height=14, selectmode="extended")
+        for c, label, width in (("type", "Type", 80), ("term", "Word or phrase", 200),
+                                ("replacement", "Replacement", 200), ("language", "Language", 150),
+                                ("case", "Match case", 80)):
+            tv.heading(c, text=tr(label))
+            tv.column(c, width=width * pixel_scale(w), stretch=c in ("term", "replacement"))
+        tv.grid(row=1, column=0, sticky="nsew")
+        sb = ttk.Scrollbar(outer, orient="vertical", command=tv.yview)
+        tv.configure(yscrollcommand=sb.set)
+        sb.grid(row=1, column=1, sticky="ns")
+        self.dict_tv = tv
+        tv.bind("<Double-1>", lambda e: self.edit_dict_entry())
+        tv.bind("<Delete>", lambda e: self.remove_dict_entries())
+        bf = ttk.Frame(outer)
+        bf.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+        for label, fn in (("Add...", self.add_dict_entry), ("Edit...", self.edit_dict_entry),
+                          ("Remove", self.remove_dict_entries), ("Import...", self.import_dictionary),
+                          ("Export...", self.export_dictionary)):
+            ttk.Button(bf, text=tr(label), command=fn).pack(side="left", padx=(0, 6))
+        ttk.Button(bf, text=tr("Close"), command=w.destroy).pack(side="right")
+        self.v_dict_note = tk.StringVar()
+        ttk.Label(outer, textvariable=self.v_dict_note, style="Hint.TLabel").grid(row=3, column=0, columnspan=2,
+                                                                                  sticky="w", pady=(4, 0))
+        self.fill_dictionary()
+        self.root.update_idletasks()
+        w.geometry("+%d+%d" % (self.root.winfo_x() + 80, self.root.winfo_y() + 80))
+        self.apply_theme()
+        w.focus_force()
+
+    def fill_dictionary(self):
+        tv = self.dict_tv
+        tv.delete(*tv.get_children())
+        labels = dict(self.DICT_LANG_LABELS)
+        self.dict_rows = {}
+        for e in self.dictionary.entries:
+            iid = tv.insert("", "end", values=(tr("Protect") if e["type"] == "protect" else tr("Replace"), e["term"],
+                                               e.get("replacement", ""), tr(labels.get(e["language"], e["language"])),
+                                               tr("yes") if e.get("match_case") else ""))
+            self.dict_rows[iid] = e
+        n = len(self.dictionary.entries)
+        self.v_dict_note.set(tr("%d entries, saved in %s") % (n, self.dictionary.path))
+
+    def save_dictionary(self):
+        try:
+            self.dictionary.save()
+        except OSError as e:
+            messagebox.showwarning(APP_TITLE, tr("Couldn't save the dictionary.\n\n%s") % e, parent=self.dict_win)
+        self.fill_dictionary()
+
+    def add_dict_entry(self):
+        self.dict_entry_dialog(None)
+
+    def edit_dict_entry(self):
+        sel = self.dict_tv.selection()
+        if sel:
+            self.dict_entry_dialog(self.dict_rows.get(sel[0]))
+
+    def remove_dict_entries(self):
+        sel = [self.dict_rows[i] for i in self.dict_tv.selection() if i in self.dict_rows]
+        if not sel or not messagebox.askyesno(APP_TITLE, tr("Remove %d entries from the dictionary?") % len(sel),
+                                              default="no", parent=self.dict_win):
+            return
+        for e in sel:
+            self.dictionary.remove(e)
+        self.save_dictionary()
+
+    def dict_entry_dialog(self, entry):
+        """Add (entry None) or edit one dictionary entry."""
+        d = tk.Toplevel(self.dict_win)
+        d.title(tr("Edit entry") if entry else tr("Add entry"))
+        d.transient(self.dict_win)
+        d.resizable(False, False)
+        self.apply_icon(d)
+        f = ttk.Frame(d, padding=(12, 10, 12, 10))
+        f.grid(row=0, column=0, sticky="nsew")
+        e = entry or {"type": "protect", "term": "", "language": "all", "match_case": False}
+        v_type = tk.StringVar(value=e["type"])
+        v_term = tk.StringVar(value=e["term"])
+        v_rep = tk.StringVar(value=e.get("replacement", ""))
+        labels = [tr(label) for _c, label in self.DICT_LANG_LABELS]
+        codes = [c for c, _label in self.DICT_LANG_LABELS]
+        v_lang = tk.StringVar(value=labels[codes.index(e["language"])] if e["language"] in codes else labels[0])
+        v_case = tk.BooleanVar(value=bool(e.get("match_case")))
+        v_note = tk.StringVar(value=e.get("note", ""))
+        rf = ttk.Frame(f)
+        rf.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 6))
+        ttk.Radiobutton(rf, text=tr("Protect (keep exactly as typed)"), value="protect", variable=v_type).pack(
+            side="left")
+        ttk.Radiobutton(rf, text=tr("Replace (use my text)"), value="replace", variable=v_type).pack(
+            side="left", padx=(12, 0))
+        ttk.Label(f, text=tr("Word or phrase (English):")).grid(row=1, column=0, sticky="w", pady=2)
+        e_term = ttk.Entry(f, textvariable=v_term, width=40)
+        e_term.grid(row=1, column=1, sticky="ew", pady=2)
+        ttk.Label(f, text=tr("Replacement:")).grid(row=2, column=0, sticky="w", pady=2)
+        e_rep = ttk.Entry(f, textvariable=v_rep, width=40)
+        e_rep.grid(row=2, column=1, sticky="ew", pady=2)
+        ttk.Label(f, text=tr("Language:")).grid(row=3, column=0, sticky="w", pady=2)
+        ttk.Combobox(f, textvariable=v_lang, values=labels, state="readonly", width=28).grid(
+            row=3, column=1, sticky="w", pady=2)
+        ttk.Checkbutton(f, text=tr("Match case"), variable=v_case).grid(row=4, column=1, sticky="w", pady=2)
+        ttk.Label(f, text=tr("Note (optional):")).grid(row=5, column=0, sticky="w", pady=2)
+        ttk.Entry(f, textvariable=v_note, width=40).grid(row=5, column=1, sticky="ew", pady=2)
+
+        def sync(*_a):
+            e_rep.configure(state="normal" if v_type.get() == "replace" else "disabled")
+        v_type.trace_add("write", sync)
+        sync()
+
+        def ok():
+            new = {"type": v_type.get(), "term": v_term.get(), "language": codes[labels.index(v_lang.get())],
+                   "match_case": bool(v_case.get()), "note": v_note.get()}
+            if new["type"] == "replace":
+                new["replacement"] = v_rep.get()
+            try:
+                self.dictionary.put(new, old=entry)
+            except rtts_translate.DictionaryError as err:
+                messagebox.showwarning(APP_TITLE, tr("This entry can't be used: %s.") % tr(str(err)), parent=d)
+                return
+            d.destroy()
+            self.save_dictionary()
+        bf = ttk.Frame(f)
+        bf.grid(row=6, column=0, columnspan=2, sticky="e", pady=(8, 0))
+        ttk.Button(bf, text=tr("OK"), command=ok, style="Accent.TButton").pack(side="left")
+        ttk.Button(bf, text=tr("Cancel"), command=d.destroy).pack(side="left", padx=(6, 0))
+        d.bind("<Return>", lambda ev: ok())
+        d.bind("<Escape>", lambda ev: d.destroy())
+        self.root.update_idletasks()
+        d.geometry("+%d+%d" % (self.dict_win.winfo_x() + 40, self.dict_win.winfo_y() + 40))
+        e_term.focus_set()
+        d.grab_set()
+
+    def import_dictionary(self):
+        from tkinter import filedialog
+        path = filedialog.askopenfilename(parent=self.dict_win, title=tr("Import a translation dictionary"),
+                                          filetypes=[(tr("Dictionary (JSON)"), "*.json"), (tr("All files"), "*.*")])
+        if not path:
+            return
+        replace = False
+        if self.dictionary.entries:
+            ans = messagebox.askyesnocancel(APP_TITLE, tr("Add the imported entries to your dictionary?\n\nYes: add "
+                                                          "them (the same word for the same language is updated)."
+                                                          "\nNo: replace your dictionary with the file."),
+                                            parent=self.dict_win)
+            if ans is None:
+                return
+            replace = not ans
+        try:
+            added, updated, skipped = self.dictionary.import_file(path, replace=replace)
+        except rtts_translate.DictionaryError as e:
+            messagebox.showwarning(APP_TITLE, tr(str(e)), parent=self.dict_win)
+            return
+        self.save_dictionary()
+        messagebox.showinfo(APP_TITLE, tr("Imported: %d new, %d updated, %d skipped (not usable).") % (
+            added, updated, skipped), parent=self.dict_win)
+
+    def export_dictionary(self):
+        from tkinter import filedialog
+        path = filedialog.asksaveasfilename(parent=self.dict_win, title=tr("Export the translation dictionary"),
+                                            defaultextension=".json", initialfile="rtts-dictionary.json",
+                                            filetypes=[(tr("Dictionary (JSON)"), "*.json")])
+        if not path:
+            return
+        try:
+            n = self.dictionary.export_file(path)
+        except OSError as e:
+            messagebox.showwarning(APP_TITLE, tr("Couldn't export the dictionary.\n\n%s") % e, parent=self.dict_win)
+            return
+        self.set_status(tr("Dictionary exported (%d entries)") % n)
+
+    def fill_tags(self):
+        key = rtts_tags.GROUPS[self.cb_tags.current()][0]
+        txt = self.tags_text
+        txt.configure(state="normal")
+        txt.delete("1.0", "end")
+        rows = rtts_tags.guide(key)
+        for status in rtts_tags.STATUS_ORDER:
+            part = [r for r in rows if r[0] == status]
+            if not part:
+                continue
+            txt.insert("end", tr(rtts_tags.STATUS_NAMES[status]) + "\n", "head")
+            if status == "dropped" and len(part) > 8:          # a long list: one wrapped line
+                txt.insert("end", "  ")
+                for i, (_s, tag, _w) in enumerate(part):
+                    txt.insert("end", "[%s]" % tag)                  # (not clickable: nothing to try)
+                    txt.insert("end", "  " if i < len(part) - 1 else "\n")
+                txt.insert("end", tr("These are left out, never read out loud.") + "\n", "what")
+                continue
+            for _s, tag, what in part:
+                label = tr("any tag") if tag == "any tag" else "[%s]" % tag
+                txt.insert("end", "  ")
+                txt.insert("end", label, () if tag == "any tag" else ("link",))
+                txt.insert("end", "\t" + tr(what) + "\n", "what")
+        txt.configure(state="disabled")
+        self.v_tags_note.set(tr(rtts_tags.unknown_words_note(key)))
+        self.style_tags_text(self.theme)
+
+    def style_tags_text(self, t):
+        for txt in (self.tags_text, getattr(self, "tr_help", None)):
+            if txt is None or not txt.winfo_exists():
+                continue
+            txt.configure(bg=t["field"], fg=t["text"], selectbackground=t["accent_dark"],
+                          selectforeground=on_color(t["accent_dark"]), inactiveselectbackground=t["accent_dark"])
+            txt.tag_configure("head", foreground=t["text"])
+        self.tags_text.tag_configure("link", foreground=readable_on(
+            t["field"], t["accent"], "#FFFFFF" if t["dark"] else "#000000"), underline=True)
+
+    def on_tag_click(self, event):
+        idx = self.tags_text.index("@%d,%d" % (event.x, event.y))
+        rng = self.tags_text.tag_prevrange("link", idx + "+1c")
+        if not rng:
+            return
+        tag = self.tags_text.get(*rng)
+        cur = self.v_test.get().strip()
+        self.v_test.set(("%s %s" % (tag, cur)).strip() if cur else tag)
 
     def cancel_speech(self):
         self.gen += 1
+        dropped = 0
         try:
             while True:
-                self.jobs.get_nowait()
+                job = self.jobs.get_nowait()
+                dropped += 1
+                job.get("trace", rtts_diag.NULL).finish("dropped")
         except queue.Empty:
             pass
+        rtts_diag.event("cancel", dropped=dropped, playing=self._streams > 0)
 
     def worker_loop(self):
         while not self.closing:
@@ -3566,29 +5947,103 @@ class App:
                 self.post(self.set_status, tr("Speech error: %s") % e)
 
     def run_job(self, job):
+        # RTTS Custom: diagnostics (rtts_diag): the message's timeline, written when it is done, whatever happens
+        trace = job.get("trace") or rtts_diag.message("job", job.get("text") or "")
+        job["trace"] = trace
+        trace.mark("dequeued")
+        self.last_job_t = time.time()       # RTTS Custom (session 7): Resource Protection watches while RTTS speaks
+
+        def played():                       # (a message whose audio played out after run_job returned)
+            finish_trace(trace, job, "cancelled" if job["gen"] != self.gen or self.closing else "ok")
+            if self.jobs.empty() and not self.closing:
+                self.post(self.refresh_ready_status)
+
+        job["on_played"] = played
+        try:
+            self._run_job_body(job, trace)
+        except Exception as e:
+            trace.finish("error", error=error_text(e))
+            raise
+        finally:
+            self.last_job_t = time.time()
+            if not job.get("handed_over"):
+                finish_trace(trace, job, "dropped" if job["gen"] != self.gen else "ok")
+
+    @property
+    def speaking(self):
+        """A message's audio is still playing out (while the next one may already be made)."""
+        prev = getattr(self, "last_playback", None)
+        return prev is not None and not prev.done.is_set()
+
+    def wait_playback(self, gen):
+        """RTTS Custom: wait until the previous message has finished playing (it plays out in the background while
+        the next one is made: rtts_stream._Playback); never open a second output stream over it."""
+        prev = getattr(self, "last_playback", None)
+        while prev is not None and not prev.done.wait(0.05):
+            if self.closing:
+                return
+
+    def _run_job_body(self, job, trace):
         if job["gen"] != self.gen:
             return
         while not self.engine_ready.wait(0.3):
             if self.closing or job["gen"] != self.gen:
                 return
+        trace.mark("engine_ready")
         engine = self.engine
         if engine is None:
             return
         voice = job["voice"] if job["voice"] in engine.voice_ids else engine.default_voice
+        rvc = job.get("rvc")
+        # RTTS Custom (session 7): the speaking tone rides on the engine for this message (WorkerEngine sends it as the
+        # request's option to a model that takes it; the others ignore it). None = Off: the request is as before.
+        engine.tone = job.get("tone")
+        engine.speech_lang = None           # (session 8: set by finish_translation for a translated message)
+        if trace:
+            info = getattr(engine, "info", None) or {}
+            trace.set(engine=getattr(engine, "entry", {}).get("id") or engine.__class__.__name__, voice=voice,
+                      weights=info.get("weights"), character=(rvc or {}).get("voice"), preset=job.get("preset"),
+                      lead_s=LEAD_SILENCE, gpu0=rtts_diag.gpu_brief(), tone=job.get("tone"))
+        if job.get("translate") is not None:  # RTTS Custom: the translation started at Enter (normally ready now)
+            voice = self.finish_translation(job, engine, voice, trace)
+            if job["gen"] != self.gen or self.closing:
+                return
         try:
-            if getattr(engine, "streams", False):
+            # Orpheus with a character voice: convert and play while it is still being made (falls back to the whole
+            # message below when streaming is off or can't be used). The PyTorch engines stream plain audio, which
+            # goes to the character voice the same way (speak_character_audio).
+            speak = rtts_stream.speak_character_audio if getattr(engine, "stream_kind", "") == "audio" else \
+                rtts_stream.speak_character
+            if rvc and job.get("stream") and getattr(engine, "streams", False):
+                trace.set(path="rvc-stream")
+                if speak(self, engine, job, voice, rvc, SYNTH_LOCK, LEAD_SILENCE, TAIL_SILENCE, log_error):
+                    if self.jobs.empty() and not job.get("handed_over"):    # (else when it has played)
+                        self.post(self.refresh_ready_status)
+                    return
+            # without a character voice, a streaming voice (Orpheus) plays while it is made
+            if getattr(engine, "streams", False) and not rvc:
+                trace.set(path="stream")
                 self.speak_streamed(engine, job, voice)
                 if self.jobs.empty():
                     self.post(self.refresh_ready_status)
                 return
+            trace.set(path="rvc-whole" if rvc else "whole")
+            engine.trace = trace                 # (WorkerEngine notes its timings here; others ignore it)
             audio, sr = engine.speak(job["text"], voice, job["speed"])
+            trace.mark("tts_done")
         except ValueError as e:
+            trace.set(outcome="nothing")
             self.post(self.set_status, tr("Nothing speakable in that message"))
             log_error("create() rejected %r: %s" % (job["text"], e))
             self.post(self.refresh_ready_status)
             return
         if job["gen"] != self.gen:
             return
+        if rvc:                                 # TTS voice -> character voice, before volume and playback
+            audio, sr = self.convert_character(np.asarray(audio, dtype=np.float32).reshape(-1), sr, rvc, job)
+            trace.mark("rvc_done")
+            if audio is None or job["gen"] != self.gen:
+                return
         audio = np.asarray(audio, dtype=np.float32).reshape(-1) * job["volume"]
         np.clip(audio, -1.0, 1.0, out=audio)
         audio = np.concatenate([
@@ -3596,15 +6051,22 @@ class App:
             audio,
             np.zeros(int(sr * TAIL_SILENCE), dtype=np.float32),
         ])
+        self.wait_playback(job["gen"])
+        if job["gen"] != self.gen:
+            return
         self.post(self.set_status, tr("Speaking..."))
-        self.play(audio, sr, job["devices"], job["gen"])
+        trace.mark("play_start")
+        trace.set(out_audio_s=round(len(audio) / float(sr), 3))
+        self.play(audio, sr, job["devices"], job["gen"], trace)
+        trace.mark("play_end")
         if self.jobs.empty():
             self.post(self.refresh_ready_status)
 
-    def play(self, audio, sr, devices, gen):
+    def play(self, audio, sr, devices, gen, trace=None):
         cancelled = lambda: self.gen != gen or self.closing
-        threads = [threading.Thread(target=self.play_one, args=(audio, sr, d, cancelled), daemon=True)
-                   for d in devices]
+        threads = [threading.Thread(target=self.play_one, args=(audio, sr, d, cancelled, trace if i == 0 else None),
+                                    daemon=True)
+                   for i, d in enumerate(devices)]
         for t in threads:
             t.start()
         for t in threads:
@@ -3612,67 +6074,104 @@ class App:
 
     def speak_streamed(self, engine, job, voice):
         """Play a voice that is made while it plays (Orpheus). Sound starts after a short buffer instead of only
-        once the whole message is made. The buffer is sized from how fast this PC makes speech, so playback
-        doesn't catch up with it and stutter."""
+        once the whole message is made. The buffer is sized from how fast this PC is making speech right now, so
+        playback doesn't catch up with it and stutter; if it does anyway, it gathers audio again (one pause)."""
         gen = job["gen"]
         cancelled = lambda: self.gen != gen or self.closing
+        trace = job.get("trace") or rtts_diag.NULL
+        self.wait_playback(gen)              # (a character-voice message may still be playing out)
         sr = engine.RATE
         feeds = [queue.Queue() for _ in job["devices"]]
-        players = [threading.Thread(target=self.play_feed, args=(q, sr, d, cancelled), daemon=True)
-                   for q, d in zip(feeds, job["devices"])]
-        held = [np.zeros(int(sr * LEAD_SILENCE), dtype=np.float32)]   # audio waiting until playback starts
+        players = [threading.Thread(target=self.play_feed, args=(q, sr, d, cancelled, "low", trace if i == 0 else None),
+                                    daemon=True)
+                   for i, (q, d) in enumerate(zip(feeds, job["devices"]))]
+        held = [np.zeros(int(sr * LEAD_SILENCE), dtype=np.float32)]   # audio waiting until playback (re)starts
         held_s = made_s = 0.0
-        expected_s = max(1.0, len(job["text"]) / 14.0)                 # rough length of the message (~14 chars/s)
-        ratio = max(0.2, getattr(engine, "ratio", 1.0))
-        started = False
+        expected_s = rtts_stream.expected_seconds(job["text"])
+        started = holding = False
+        play_end = 0.0                                                 # when the audio sent so far ends
+        # audio held before playback starts: 0.3 s for Orpheus; the PyTorch engines say what they need (measured)
+        refill, refills = getattr(engine, "start_buffer", 0.3), 0
+        # RTTS Custom: the speed preset's buffer holds here too (it only did with a character voice): Gaming plays
+        # steadier next to a game without a character voice as well
+        refill = max(refill, rtts_stream.preset_settings(job.get("preset"), self.char_ratio)["buffer_s"])
 
         def send(piece):
+            nonlocal play_end
+            play_end = max(play_end, time.time()) + len(piece) / float(sr)
             for q in feeds:
                 q.put(piece)
 
+        decision = {}                                                  # the start buffer's numbers (diagnostics)
+
+        def start():
+            nonlocal started, holding, held, held_s
+            if not started:
+                trace.mark("play_start")
+                if trace:
+                    trace.set(start_held_s=round(held_s, 3), gpu1=rtts_diag.gpu_brief(), **decision)
+                for t in players:
+                    t.start()
+                started = True
+                self.post(self.set_status, tr("Speaking..."))
+            for p in held:
+                send(p)
+            held, held_s, holding = [], 0.0, False
+
         try:
             with SYNTH_LOCK:
+                trace.mark("lock")
+                engine.trace = trace             # (WorkerEngine notes its timings here; others ignore it)
                 for piece in engine.stream(job["text"], voice, job["speed"], cancelled):
                     piece = np.clip(np.asarray(piece, dtype=np.float32) * job["volume"], -1.0, 1.0)
                     made_s += len(piece) / float(sr)
-                    if started:
+                    if started and not holding and time.time() > play_end + 0.05:
+                        refills += 1                                   # ran dry: gather audio again
+                        holding, refill = True, rtts_stream.refill_size(refills)
+                    if started and not holding:
                         send(piece)
                         continue
                     held.append(piece)
                     held_s += len(piece) / float(sr)
-                    # start once the buffer covers what playback would gain on the voice before it is finished
-                    need = 0.3 + max(0.0, (expected_s - made_s) * (1.0 / ratio - 1.0))
+                    # (re)start once the buffer covers what playback would gain on the voice before it is finished
+                    live = engine.live_ratio() if hasattr(engine, "live_ratio") else None
+                    ratio = max(0.2, 0.97 * live if live is not None else getattr(engine, "ratio", 1.0))
+                    need = rtts_stream.start_need(refill, expected_s, made_s, ratio)
+                    if not started:
+                        decision.update(start_need_s=round(need, 3), ratio=round(ratio, 3),
+                                        ratio_src="live" if live is not None else "engine")
                     if held_s >= need:
-                        for t in players:
-                            t.start()
-                        for p in held:
-                            send(p)
-                        held, started = [], True
-                        self.post(self.set_status, tr("Speaking..."))
+                        start()
             if cancelled():
+                trace.set(outcome="cancelled")
                 return
-            if not started:                                            # short message: all made before the start
-                for t in players:
-                    t.start()
-                for p in held:
-                    send(p)
-                started = True
-                self.post(self.set_status, tr("Speaking..."))
+            start()                                                    # short message: all made before the start
             send(np.zeros(int(sr * TAIL_SILENCE), dtype=np.float32))
         finally:
-            send(None)                                                 # tells each player there is no more
+            trace.set(refills=refills, made_s=round(made_s, 3), engine_ratio=round(getattr(engine, "ratio", 0) or 0, 3))
+            for q in feeds:
+                q.put(None)                                            # tells each player there is no more
             if started:
                 for t in players:
                     t.join()
+            trace.mark("play_end")
 
-    def play_feed(self, feed, sr, device, cancelled):
-        """Play pieces of audio from `feed` on one device until it sends None (or the message is cancelled)."""
+    def play_feed(self, feed, sr, device, cancelled, latency=None, trace=None):
+        """Play pieces of audio from `feed` on one device until it sends None (or the message is cancelled).
+        latency="low" opens the device with a short buffer (about 90 ms instead of 180 ms), for live speech.
+        trace (diagnostics, first device only): when the device was ready, its buffer, real underflows."""
+        trace = trace or rtts_diag.NULL
+        threading.current_thread().rtts_trace = trace or None      # (benchmarks' simulated device reads it)
         with self.audio_lock:
             self._streams += 1
         try:
-            stream, rate, ch = self.open_output(sr, device)
+            trace.mark("dev_open")
+            stream, rate, ch = self.open_output(sr, device, latency)
             try:
                 stream.start()
+                trace.mark("dev_ready")
+                if trace:
+                    trace.set(dev_latency_s=round(float(getattr(stream, "latency", 0) or 0), 4))
                 aborted = False
                 while not aborted:
                     try:
@@ -3685,11 +6184,15 @@ class App:
                     data = piece if rate == sr else resample_linear(piece, sr, rate)
                     for i in range(0, len(data), CHUNK_FRAMES):
                         if cancelled():
-                            aborted = True
+                            aborted = not self.fade_out(stream, data[i:], rate, ch)
                             break
                         chunk = data[i:i + CHUNK_FRAMES]
                         block = np.repeat(chunk[:, None], ch, axis=1) if ch > 1 else chunk[:, None]
-                        stream.write(np.ascontiguousarray(block, dtype=np.float32))
+                        if stream.write(np.ascontiguousarray(block, dtype=np.float32)):
+                            trace.incr("dev_underflows")      # the device ran out of audio before this write
+                    else:
+                        continue
+                    break
                 if aborted:
                     stream.abort()
                 else:
@@ -3703,34 +6206,47 @@ class App:
             with self.audio_lock:
                 self._streams = max(0, self._streams - 1)
 
-    def open_output(self, sr, device):
+    def open_output(self, sr, device, latency=None):
         """Open an output stream on `device`, trying a few formats; return (stream, sample_rate, channels)."""
         last = None
-        for rate in (sr, 48000):
-            for ch in (2, 1):
-                try:
-                    return sd.OutputStream(samplerate=rate, device=device, channels=ch, dtype="float32"), rate, ch
-                except Exception as e:
-                    last = e
+        extra = [{"latency": latency}, {}] if latency else [{}]
+        for options in extra:
+            for rate in (sr, 48000):
+                for ch in (2, 1):
+                    try:
+                        return (sd.OutputStream(samplerate=rate, device=device, channels=ch, dtype="float32",
+                                                **options), rate, ch)
+                    except Exception as e:
+                        last = e
         raise last
+
+    resample_linear = staticmethod(resample_linear)          # used by rtts_stream
+
+    def speaking_text(self):
+        return tr("Speaking...")
 
     def open_stream(self, audio, sr, device):
         """Try a few formats; return (stream, audio_for_that_stream, channels)."""
         stream, rate, ch = self.open_output(sr, device)
         return stream, (audio if rate == sr else resample_linear(audio, sr, rate)), ch
 
-    def play_one(self, audio, sr, device, cancelled):
+    def play_one(self, audio, sr, device, cancelled, trace=None):
         stream = None
+        trace = trace or rtts_diag.NULL
         with self.audio_lock:
             self._streams += 1
         try:
+            trace.mark("dev_open")
             stream, data, ch = self.open_stream(audio, sr, device)
             try:
                 stream.start()
+                trace.mark("dev_ready")
+                if trace:
+                    trace.set(dev_latency_s=round(float(getattr(stream, "latency", 0) or 0), 4))
                 aborted = False
                 for i in range(0, len(data), CHUNK_FRAMES):
                     if cancelled():
-                        aborted = True
+                        aborted = not self.fade_out(stream, data[i:], getattr(stream, "samplerate", sr) or sr, ch)
                         break
                     chunk = data[i:i + CHUNK_FRAMES]
                     block = np.repeat(chunk[:, None], ch, axis=1) if ch > 1 else chunk[:, None]
@@ -3747,6 +6263,20 @@ class App:
         finally:
             with self.audio_lock:
                 self._streams = max(0, self._streams - 1)
+
+    def fade_out(self, stream, rest, rate, ch):
+        """RTTS Custom: a message stopped part-way (Stop, the Test button, or a new message that interrupts) ends
+        with a short fade instead of a cut: the next CANCEL_FADE_S of its audio, faded to silence, then the device
+        plays out what it holds (about 0.1-0.2 s) instead of dropping it mid-sound, which clicked. Returns False
+        when the stream should be dropped at once instead (RTTS is closing)."""
+        if self.closing:
+            return False
+        n = min(len(rest), max(1, int(rate * CANCEL_FADE_S)))
+        tail = np.asarray(rest[:n], dtype=np.float32) * (0.5 + 0.5 * np.cos(np.linspace(0.0, np.pi, n,
+                                                                                       dtype=np.float32)))
+        block = np.repeat(tail[:, None], ch, axis=1) if ch > 1 else tail[:, None]
+        stream.write(np.ascontiguousarray(block, dtype=np.float32))
+        return True
 
     # ---------------- start / stop ----------------
     def start_app(self):
@@ -3814,6 +6344,7 @@ class App:
                 self.cap_pos = len(self.cap_buf)
                 self.cap_started = time.time()
                 self.post(self.set_status, tr("Listening to your chat message..."))
+                self.post(self.keep_warm, "open")
 
     def _is_chat_key(self, key):
         kind, val = self.snap["keyspec"]
@@ -3967,16 +6498,41 @@ class App:
         if pressed and self.cap_active:
             self.cancel_capture()
 
+    def watch_window(self):
+        """RTTS Custom: if this (the window's) thread stops answering for UI_STALL_DUMP_S seconds, Python's
+        faulthandler writes every thread's stack to ui-stall.log: what the window was waiting for. Re-armed on every
+        tick, so it only ever fires during a real freeze. Costs nothing measurable."""
+        now = time.time()
+        last, self.tick_at = getattr(self, "tick_at", None), now
+        if last is not None and now - last > UI_STALL_DUMP_S:
+            log_error("The window didn't answer for %.0f s (the stack of every thread then is in %s)"
+                      % (now - last, DATA_DIR / "ui-stall.log"))
+        try:
+            import faulthandler
+            if getattr(self, "stall_log", None) is None:
+                DATA_DIR.mkdir(parents=True, exist_ok=True)
+                self.stall_log = open(DATA_DIR / "ui-stall.log", "a", encoding="utf-8")
+            faulthandler.dump_traceback_later(UI_STALL_DUMP_S, repeat=False, file=self.stall_log)
+        except Exception:
+            self.stall_log = False             # (not available: skip it from now on)
+
     def tick(self):
         if self.closing:
             return
+        if getattr(self, "stall_log", None) is not False:
+            self.watch_window()
         try:
+            typing = False
             with self.cap_lock:
                 if self.cap_active:
                     if time.time() - self.cap_started > CAPTURE_TIMEOUT:
                         self._end_capture_locked(None)
                     elif self.snap["only"] and not roblox_active():
                         self._end_capture_locked(None)
+                    else:
+                        typing = True
+            if typing:
+                self.keep_warm("typing")
             self.follow_keyboard_layout()
         except Exception:
             log_error(traceback.format_exc())
@@ -4015,17 +6571,25 @@ class App:
 
     # ---------------- recent messages ----------------
     def add_recent(self, text):
-        line = "%s  %s" % (time.strftime("%H:%M:%S"), text)
-        self.recent.insert(0, line)
+        self.recent.insert(0, [time.strftime("%H:%M:%S"), text, None])   # [time, text, translation or None]
         del self.recent[8:]
+        self.render_recent()
+
+    def render_recent(self):
+        lines = []
+        for when, text, translated in self.recent:
+            lines.append("%s  %s" % (when, text))
+            if translated:
+                lines.append("          \u2192 %s" % translated)          # what was spoken (RTTS Custom)
         self.txt_log.configure(state="normal")
         self.txt_log.delete("1.0", "end")
-        self.txt_log.insert("1.0", "\n".join(self.recent))
+        self.txt_log.insert("1.0", "\n".join(lines))
         self.txt_log.configure(state="disabled")
 
     # ---------------- updates ----------------
     def start_update_check(self, manual=False):
-        """Ask GitHub for the latest release on a background thread. manual=True also reports "up to date" and errors."""
+        """Ask GitHub for the latest release on a background thread. manual=True also reports "up to date" and errors.
+        RPTTS asks its own repo (RPTTS_REPO): only the version is compared, nothing about this PC is sent."""
         if self.closing or self.update_busy or self.update_checking:
             return
         self.update_checking = True
@@ -4050,24 +6614,29 @@ class App:
             if manual:
                 messagebox.showwarning(APP_TITLE, tr("Couldn't check for updates.\n\n%s") % err, parent=parent)
             return
-        if rel is None or version_tuple(rel["version"]) <= version_tuple(APP_VERSION):
+        if rel is None or version_tuple(rel["version"]) <= version_tuple(CURRENT_VERSION):
             if manual:
-                messagebox.showinfo(APP_TITLE, tr("You have the latest version (RTTS %s).") % APP_VERSION, parent=parent)
+                messagebox.showinfo(APP_TITLE, branded("You have the latest version (RTTS %s).") % CURRENT_VERSION,
+                                    parent=parent)
             return
         if self.v_auto.get() and not manual and FROZEN and rel["asset"]:
             self.install_update(rel)
             return
-        if messagebox.askyesno(
-                tr("%s update") % APP_TITLE,
-                tr("RTTS %s is out. You have %s.\n\nDo you want to update now?\n\n"
-                   "Yes (recommended): updates keep RTTS stable and fix bugs. RTTS closes, updates, "
-                   "and opens again, and your voices and settings are kept.\n\n"
-                   "No: keep using this version. RTTS asks again next time it starts.")
-                % (rel["version"], APP_VERSION), icon="question", parent=parent):
+        text = branded("RTTS %s is out. You have %s.\n\nDo you want to update now?\n\n"
+                       "Yes (recommended): updates keep RTTS stable and fix bugs. RTTS closes, updates, "
+                       "and opens again, and your voices and settings are kept.\n\n"
+                       "No: keep using this version. RTTS asks again next time it starts.") % (
+            rel["version"], CURRENT_VERSION)
+        if CUSTOM_BUILD:
+            text += "\n\n" + tr("The installer comes from the RPTTS releases on GitHub (%s), and its size and "
+                                "checksum are checked before it runs.") % ("github.com/" + RPTTS_REPO)
+        if messagebox.askyesno(tr("%s update") % APP_TITLE, text, icon="question", parent=parent):
             self.install_update(rel)
 
     def install_update(self, rel):
-        """Download the new installer with a progress window, then run it and close RTTS (it reopens after)."""
+        """Download the new installer with a progress window, then run it and close RTTS (it reopens after).
+        RPTTS: RPTTS-Setup-<version>.exe from RPTTS_REPO's release; download_file checks its size and the SHA-256
+        GitHub lists for it, and RPTTS.iss handles /SILENT /RELAUNCH=1."""
         if not (FROZEN and rel["asset"]):
             webbrowser.open(rel["url"])       # running from source, or the release has no installer: show the page
             return
@@ -4082,7 +6651,7 @@ class App:
         f = ttk.Frame(win, padding=(14, 12))
         f.grid(row=0, column=0)
         set_titlebar_dark(win, self.theme["dark"])
-        v_text = tk.StringVar(value=tr("Downloading RTTS %s ...") % rel["version"])
+        v_text = tk.StringVar(value=branded("Downloading RTTS %s ...") % rel["version"])
         ttk.Label(f, textvariable=v_text, width=46).grid(row=0, column=0, sticky="w")
         pb = ttk.Progressbar(f, length=320, maximum=100)
         pb.grid(row=1, column=0, sticky="ew", pady=(8, 8))
@@ -4099,7 +6668,7 @@ class App:
 
         def show(pct):
             pb["value"] = pct
-            v_text.set(tr("Downloading RTTS %s: %d%%") % (rel["version"], pct))
+            v_text.set(branded("Downloading RTTS %s: %d%%") % (rel["version"], pct))
 
         def progress(done, total):
             if cancelled[0] or self.closing:
@@ -4122,7 +6691,7 @@ class App:
                     webbrowser.open(rel["url"])
                 return
             try:
-                # /RELAUNCH=1 makes the installer open RTTS again when it's done (see RTTS.iss)
+                # /RELAUNCH=1 makes the installer open RTTS again when it's done (see RPTTS.iss)
                 subprocess.Popen([str(path), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH=1"],
                                  creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP,
                                  close_fds=True)
@@ -4151,7 +6720,17 @@ class App:
     # ---------------- shutdown ----------------
     def on_close(self):
         self.closing = True
+        try:
+            import faulthandler
+            faulthandler.cancel_dump_traceback_later()     # closing may take a few seconds: not a freeze
+        except Exception:
+            pass
         self.cancel_speech()
+        rtts_diag.stop("RTTS closed")
+        g, self.guard = self.guard, None           # RTTS Custom (session 7): Resource Protection's watch
+        if g is not None:
+            self.close_guard_notice()
+            threading.Thread(target=g.stop, daemon=True).start()
         for lst in (self.kb_listener, self.ms_listener):
             try:
                 lst.stop()
@@ -4162,6 +6741,14 @@ class App:
                 self.engine.close()            # e.g. stops Orpheus's llama-server right away
             except Exception:
                 pass
+        try:
+            self.character.close()             # ends the RVC worker (and frees its graphics card memory)
+        except Exception:
+            pass
+        try:
+            self.translator.close()            # ends the translation worker
+        except Exception:
+            pass
         self.root.destroy()
 
 
@@ -4175,6 +6762,132 @@ def saved_ui_language():
         pass
     known = {c for c, _name in UI_LANGUAGES}
     return code if code in known else windows_ui_language()
+
+
+def self_test(report_path):
+    """--self-test <report.json>: check this build without opening a window. Speaks nothing out loud.
+
+    Makes speech with eSpeak and Kokoro, converts it with the saved (or first) character voice, and opens the
+    output device with a moment of silence. Never downloads. Returns 0 if every step worked."""
+    report = {"frozen": FROZEN, "app_dir": str(APP_DIR), "ok": False, "steps": {}}
+    character = CharacterVoice(APP_DIR, MODEL_DIR, DATA_DIR, job_fn=end_with_rtts)
+
+    def step(name, fn):
+        t = time.perf_counter()
+        try:
+            report["steps"][name] = {"ok": True, "result": fn(), "seconds": round(time.perf_counter() - t, 2)}
+        except Exception:
+            report["steps"][name] = {"ok": False, "error": traceback.format_exc()}
+
+    made = {}
+
+    def espeak():
+        audio, sr = ESpeakEngine().speak("Testing.", "en-us", 1.0)
+        return "%.2f s at %d Hz" % (len(audio) / sr, sr)
+
+    def kokoro():
+        entry = CATALOG_BY_ID[DEFAULT_MODEL]
+        if not files_ready(entry_files(entry, DEFAULT_VOICE)):
+            raise RuntimeError("the Kokoro files aren't in %s" % MODEL_DIR)
+        engine = build_engine(entry, DEFAULT_VOICE, lambda t: None, lambda p: None, lambda: False)
+        made["audio"], made["sr"] = engine.speak("This is the character voice test.", DEFAULT_VOICE, 1.0)
+        return "%.2f s at %d Hz" % (len(made["audio"]) / made["sr"], made["sr"])
+
+    def rvc():
+        problem = character.setup_problem()
+        if problem:
+            raise RuntimeError(problem)
+        voices = character.library.voices()
+        if not voices:
+            raise RuntimeError("no character voice has been imported")
+        try:
+            with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
+                saved = json.load(f).get("rvc_voice")
+        except Exception:
+            saved = None
+        voice = next((v for v in voices if v["id"] == saved), voices[0])
+        info = character.activate(voice["id"])
+        audio, sr = character.convert(made["audio"], made["sr"], voice["id"], index_rate=0.75)
+        if not len(audio) or not float(np.max(np.abs(audio))) > 0.01:
+            raise RuntimeError("the converted audio is silent")
+        made["voice"], made["device"] = voice, info["device_text"]
+        return "%s: %.2f s at %d Hz, converted in %.2f s on %s" % (
+            voice["name"], len(audio) / sr, sr, character.last_times["total"], info["device_text"])
+
+    def rvc_streaming():
+        voice = made["voice"]
+        if "CPU" in made["device"]:
+            return "skipped: streaming needs an NVIDIA graphics card"
+        character.snac_path = MODEL_DIR / SNAC_DECODER.name
+        if not character.snac_path.is_file():
+            return "skipped: Orpheus's sound decoder isn't downloaded"
+        character.activate(voice["id"], stream=rtts_stream.worker_stream_config())
+        if not character.stream_ready:
+            raise RuntimeError("streaming didn't start: %s" % character.stream_error)
+        speech = resample_linear(np.asarray(made["audio"], np.float32), made["sr"], 24000)
+        session = character.begin_stream(voice["id"], index_rate=0.75, source="audio")
+        try:
+            pieces = [session.push(speech[i:i + 2048])[0] for i in range(0, len(speech), 2048)]
+            last, _consumed, reply = session.finish()
+        finally:
+            session.close()
+        audio = np.concatenate(pieces + [last])
+        if not len(audio) or not float(np.max(np.abs(audio))) > 0.01:
+            raise RuntimeError("the streamed audio is silent")
+        return "%.2f s at %d Hz in %d chunks" % (len(audio) / session.sr, session.sr, reply["stats"]["chunks"])
+
+    def output():
+        outs, default = list_outputs()
+        names = [n for _, n in outs]
+        i = find_index(names, "CABLE Input")
+        device = outs[i][0] if i >= 0 else default
+        with sd.OutputStream(samplerate=48000, device=device, channels=2, dtype="float32") as stream:
+            stream.write(np.zeros((4800, 2), dtype=np.float32))
+        return "opened %s" % dict(outs).get(device, device)
+
+    def pytorch_voices():
+        """Each PyTorch voice engine whose environment is installed: its worker starts (no model is loaded)."""
+        got = {}
+        # Translation shares the pipe protocol but uses its own CPU worker, tested separately below.
+        for engine in sorted({e["engine"] for e in CATALOG if e["kind"] == "worker"}):
+            w = rtts_tts.TTSWorker(APP_DIR, engine, DATA_DIR / "tts-worker.log", job_fn=end_with_rtts)
+            problem = w.setup_problem()
+            if problem:
+                got[engine] = "not installed"
+                continue
+            try:
+                info = w.start()
+                got[engine] = "worker starts (Python %s, PyTorch %s)" % (info.get("python"), info.get("torch"))
+            finally:
+                w.stop()
+        return got
+
+    def polish():
+        if not rtts_translate.installed(MODEL_DIR, "opus-mt-en-pl"):
+            return "optional Polish model not installed"
+        translator = rtts_translate.Translator(APP_DIR, MODEL_DIR, DATA_DIR / "translate-worker.log",
+                                               job_fn=end_with_rtts)
+        try:
+            translator.configure(True, "pl")
+            pending = translator.submit("Good morning.", "pl", [], 0)
+            if not pending.wait(30) or pending.error or not pending.result or pending.result == pending.text:
+                raise RuntimeError(pending.error or "Polish translation failed")
+            return pending.result
+        finally:
+            translator.close()
+
+    step("polish", polish)
+    step("espeak", espeak)
+    step("kokoro", kokoro)
+    step("character_voice", rvc)
+    step("character_voice_streaming", rvc_streaming)
+    step("pytorch_voices", pytorch_voices)
+    step("audio_output", output)
+    character.close()
+    report["ok"] = all(s["ok"] for s in report["steps"].values())
+    with open(report_path, "w", encoding="utf-8") as f:
+        json.dump(report, f, indent=2)
+    return 0 if report["ok"] else 1
 
 
 def main():
@@ -4191,7 +6904,7 @@ def main():
     try:
         families = set(tkfont.families(root))
         if ui_lang in UI_FONTS:
-            # Space Mono only has Latin letters: these languages use a Windows font made for their script
+            # Keep the language-specific Windows fonts for these scripts.
             family, size = UI_FONTS[ui_lang]
             if family in families:
                 UI_FAMILY, FONT_SIZE = family, size
@@ -4209,4 +6922,6 @@ def main():
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 2 and sys.argv[1] == "--self-test":
+        sys.exit(self_test(sys.argv[2]))
     main()

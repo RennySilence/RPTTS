@@ -1,0 +1,9 @@
+# RTTS Custom: the Pocket TTS worker's environment (.venv-pocket). PyTorch is installed first by setup_engines.ps1
+# (the processor-only build: Pocket TTS runs on the processor). Versions tested together on 2026-11-29.
+pocket-tts==4.0.1
+numpy==2.5.5
+safetensors==0.8.0
+sentencepiece==0.2.3
+tokenizers==0.23.3
+huggingface-hub==2.5.0
+soundfile==0.14.0

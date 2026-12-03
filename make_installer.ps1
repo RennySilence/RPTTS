@@ -1,0 +1,75 @@
+<#
+.SYNOPSIS
+    Builds installer_output\RPTTS-Setup-<version>.exe (RPTTS.iss) and its checksum file, .exe.sha256.
+
+.DESCRIPTION
+    The version is RPTTS_VERSION in RTTS.py. A fresh exe is built into build\installer\RPTTS (the RPTTS.exe in this
+    folder is not replaced), README.html is written next to it (installer\readme_html.py), then Inno Setup 6.7 packs
+    it. Run setup_rvc.ps1 once first (the exe is built with .venv).
+
+    Packed: the exe, the workers and their setup scripts, the voices made for RPTTS (models\vocal-fx,
+    chatterbox-voices, qwen3-voices), the README and THIRD_PARTY_LICENSES.txt (the licences of everything in the exe,
+    written by installer\third_party_licenses.py). Never packed: downloaded voice models, imported character voices
+    (models\rvc_voices) or settings.
+
+    Releasing: a GitHub release tagged v<version> on RennySilence/RPTTS with the installer attached, NOT marked as a
+    pre-release (the update check reads /releases/latest, which skips pre-releases and drafts).
+#>
+$ErrorActionPreference = "Stop"
+$root = $PSScriptRoot
+function Fail($text) { Write-Host "[ERROR] $text" -ForegroundColor Red; exit 1 }
+
+$iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+    "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $iscc) { Fail "Inno Setup 6.7 isn't installed. Install it with: winget install JRSoftware.InnoSetup" }
+
+$version = [regex]::Match((Get-Content "$root\RTTS.py" -Raw), '(?m)^RPTTS_VERSION\s*=\s*"([^"]+)"').Groups[1].Value
+if ($version -notmatch '^\d+\.\d+\.\d+$') { Fail "RPTTS_VERSION in RTTS.py should look like 1.2.3 (found '$version')." }
+
+# what RPTTS.iss packs that isn't in git
+$kernel = "$root\tts_worker\kernels\rtts_w8a16.cp312-win_amd64.pyd"
+if (-not (Test-Path $kernel)) { Fail "The Qwen3-TTS int8 kernel isn't built: run tts_worker\kernels\build_kernels.py with .venv-qwen3tts." }
+foreach ($d in "vocal-fx", "chatterbox-voices", "qwen3-voices") {
+    if (-not (Test-Path "$root\models\$d")) { Fail "models\$d (voices made for RPTTS) is missing." }
+}
+# README.html needs markdown-it-py, which the voice engines' environments have
+$mdpy = $null
+foreach ($v in ".venv-pocket", ".venv-chatterbox", ".venv-qwen3tts") {
+    $p = "$root\$v\Scripts\python.exe"
+    if (-not $mdpy -and (Test-Path $p)) {
+        & $p -I -c "import markdown_it" 2>$null
+        if ($LASTEXITCODE -eq 0) { $mdpy = $p }
+    }
+}
+if (-not $mdpy) { Fail "No environment with markdown-it-py was found (set up Pocket TTS with setup_engines.ps1 -Engine pocket)." }
+
+$stage = "$root\build\installer\RPTTS"
+& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\build_exe.ps1" -OutDir $stage
+if ($LASTEXITCODE -ne 0) { Fail "The exe couldn't be built (see above)." }
+
+# sounddevice brings PortAudio for every platform; the x64 exe loads only libportaudio64bit.dll. The others stay out,
+# the ASIO builds above all (they include Steinberg's ASIO SDK, under its own licence).
+Get-ChildItem "$stage\_internal\_sounddevice_data\portaudio-binaries" -File |
+    Where-Object { $_.Name -notin "libportaudio64bit.dll", "README.md" } | Remove-Item -Force
+
+foreach ($old in "$stage\docs", "$stage\README.html") { if (Test-Path $old) { Remove-Item $old -Recurse -Force } }
+& $mdpy -I "$root\installer\readme_html.py" "$root\README.md" $stage
+if ($LASTEXITCODE -ne 0) { Fail "README.html couldn't be written (see above)." }
+
+# the licences of everything packed into the exe; stops if a packed library has no licence text
+& "$root\.venv\Scripts\python.exe" -I "$root\installer\third_party_licenses.py" $stage "$root\THIRD_PARTY_LICENSES.txt"
+if ($LASTEXITCODE -ne 0) { Fail "THIRD_PARTY_LICENSES.txt couldn't be written (see above)." }
+
+& $iscc "/DAppVer=$version" "/DExeDir=$stage" "$root\RPTTS.iss"
+if ($LASTEXITCODE -ne 0) { Fail "Inno Setup failed (see above)." }
+
+# The updater checks the SHA-256 GitHub lists for the uploaded file; this one is for the release notes / players
+$setup = "$root\installer_output\RPTTS-Setup-$version.exe"
+$hash = (Get-FileHash -Algorithm SHA256 $setup).Hash.ToLower()
+[IO.File]::WriteAllText("$setup.sha256", "$hash  RPTTS-Setup-$version.exe`n", [Text.UTF8Encoding]::new($false))
+
+Write-Host ""
+Write-Host "Done: $setup" -ForegroundColor Green
+Write-Host "SHA-256: $hash"
+Write-Host "To release it: a GitHub release tagged v$version on RennySilence/RPTTS with this file attached."
+Write-Host "Don't mark it as a pre-release: RPTTS's update check only sees the latest full release."

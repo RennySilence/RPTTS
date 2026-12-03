@@ -1,0 +1,500 @@
+{
+ "chatterbox-common/added_tokens.json": {
+  "lfs": false,
+  "path": "added_tokens.json",
+  "repo": "ResembleAI/chatterbox-turbo",
+  "rev": "749d1c1a46eb10492095d68fbcf55691ccf137cd",
+  "sha256": "72e4ab6acb0d9309ac3df4b526ae5fd80a2da5bc5ab7bb02d85096a374f69193",
+  "size": 418
+ },
+ "chatterbox-common/conds.pt": {
+  "lfs": true,
+  "path": "conds.pt",
+  "repo": "ResembleAI/chatterbox-turbo",
+  "rev": "749d1c1a46eb10492095d68fbcf55691ccf137cd",
+  "sha256": "b1852099306fd6a7814eb9d0bd10186caba7249596cc23868f78a0eefbfa5033",
+  "size": 169454
+ },
+ "chatterbox-common/merges.txt": {
+  "lfs": false,
+  "path": "merges.txt",
+  "repo": "ResembleAI/chatterbox-turbo",
+  "rev": "749d1c1a46eb10492095d68fbcf55691ccf137cd",
+  "sha256": "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5",
+  "size": 456318
+ },
+ "chatterbox-common/s3gen_meanflow.safetensors": {
+  "lfs": true,
+  "path": "s3gen_meanflow.safetensors",
+  "repo": "ResembleAI/chatterbox-turbo",
+  "rev": "749d1c1a46eb10492095d68fbcf55691ccf137cd",
+  "sha256": "d65cb687a2ed581ee6cc297e919ffefa63386944f42364ae13b78a594945514f",
+  "size": 1064875036
+ },
+ "chatterbox-common/special_tokens_map.json": {
+  "lfs": false,
+  "path": "special_tokens_map.json",
+  "repo": "ResembleAI/chatterbox-turbo",
+  "rev": "749d1c1a46eb10492095d68fbcf55691ccf137cd",
+  "sha256": "92ba8063bf40aa163eadebbfe0de07c2aebe44cf0d4a9e8726580b0781fd2640",
+  "size": 470
+ },
+ "chatterbox-common/tokenizer_config.json": {
+  "lfs": false,
+  "path": "tokenizer_config.json",
+  "repo": "ResembleAI/chatterbox-turbo",
+  "rev": "749d1c1a46eb10492095d68fbcf55691ccf137cd",
+  "sha256": "bca16a2ac1ddbd78b8d6228f0031884cc74b6ea54b967d6f6d2ebae9ccde23e6",
+  "size": 3878
+ },
+ "chatterbox-common/ve.safetensors": {
+  "lfs": true,
+  "path": "ve.safetensors",
+  "repo": "ResembleAI/chatterbox-turbo",
+  "rev": "749d1c1a46eb10492095d68fbcf55691ccf137cd",
+  "sha256": "f0921cab452fa278bc25cd23ffd59d36f816d7dc5181dd1bef9751a7fb61f63c",
+  "size": 5695784
+ },
+ "chatterbox-common/vocab.json": {
+  "lfs": false,
+  "path": "vocab.json",
+  "repo": "ResembleAI/chatterbox-turbo",
+  "rev": "749d1c1a46eb10492095d68fbcf55691ccf137cd",
+  "sha256": "f6bd25a65e4e63ca31360e9fb11c7e4f9a391a78385d640acd814092dd6eee4f",
+  "size": 999186
+ },
+ "chatterbox-nano/check/added_tokens.json": {
+  "lfs": false,
+  "path": "added_tokens.json",
+  "repo": "ResembleAI/chatterbox-nano",
+  "rev": "71ccd1d0081b430592cea481f4307e764e07bc64",
+  "sha256": "72e4ab6acb0d9309ac3df4b526ae5fd80a2da5bc5ab7bb02d85096a374f69193",
+  "size": 418
+ },
+ "chatterbox-nano/check/conds.pt": {
+  "lfs": true,
+  "path": "conds.pt",
+  "repo": "ResembleAI/chatterbox-nano",
+  "rev": "71ccd1d0081b430592cea481f4307e764e07bc64",
+  "sha256": "b1852099306fd6a7814eb9d0bd10186caba7249596cc23868f78a0eefbfa5033",
+  "size": 169454
+ },
+ "chatterbox-nano/check/merges.txt": {
+  "lfs": false,
+  "path": "merges.txt",
+  "repo": "ResembleAI/chatterbox-nano",
+  "rev": "71ccd1d0081b430592cea481f4307e764e07bc64",
+  "sha256": "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5",
+  "size": 456318
+ },
+ "chatterbox-nano/check/special_tokens_map.json": {
+  "lfs": false,
+  "path": "special_tokens_map.json",
+  "repo": "ResembleAI/chatterbox-nano",
+  "rev": "71ccd1d0081b430592cea481f4307e764e07bc64",
+  "sha256": "92ba8063bf40aa163eadebbfe0de07c2aebe44cf0d4a9e8726580b0781fd2640",
+  "size": 470
+ },
+ "chatterbox-nano/check/tokenizer_config.json": {
+  "lfs": false,
+  "path": "tokenizer_config.json",
+  "repo": "ResembleAI/chatterbox-nano",
+  "rev": "71ccd1d0081b430592cea481f4307e764e07bc64",
+  "sha256": "bca16a2ac1ddbd78b8d6228f0031884cc74b6ea54b967d6f6d2ebae9ccde23e6",
+  "size": 3878
+ },
+ "chatterbox-nano/check/vocab.json": {
+  "lfs": false,
+  "path": "vocab.json",
+  "repo": "ResembleAI/chatterbox-nano",
+  "rev": "71ccd1d0081b430592cea481f4307e764e07bc64",
+  "sha256": "f6bd25a65e4e63ca31360e9fb11c7e4f9a391a78385d640acd814092dd6eee4f",
+  "size": 999186
+ },
+ "chatterbox-nano/t3_nano_v1.safetensors": {
+  "lfs": true,
+  "path": "t3_nano_v1.safetensors",
+  "repo": "ResembleAI/chatterbox-nano",
+  "rev": "71ccd1d0081b430592cea481f4307e764e07bc64",
+  "sha256": "72b110185087d945dbdf54dee4e333848e1811bdd5fd6cb16ceb8da50006f0c9",
+  "size": 869899204
+ },
+ "chatterbox-turbo/t3_turbo_v1.safetensors": {
+  "lfs": true,
+  "path": "t3_turbo_v1.safetensors",
+  "repo": "ResembleAI/chatterbox-turbo",
+  "rev": "749d1c1a46eb10492095d68fbcf55691ccf137cd",
+  "sha256": "fcf1f8c1d651bb7e3acd69ee5be269b4ac10c02980b7708213d598bc9f7cdf87",
+  "size": 1915480052
+ },
+ "chatterbox/conds.pt": {
+  "lfs": true,
+  "path": "conds.pt",
+  "repo": "ResembleAI/chatterbox",
+  "rev": "5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18",
+  "sha256": "6552d70568833628ba019c6b03459e77fe71ca197d5c560cef9411bee9d87f4e",
+  "size": 107374
+ },
+ "chatterbox/s3gen.safetensors": {
+  "lfs": true,
+  "path": "s3gen.safetensors",
+  "repo": "ResembleAI/chatterbox",
+  "rev": "5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18",
+  "sha256": "2b78103c654207393955e4900aac14a12de8ef25f4b09424f1ef91941f161d4e",
+  "size": 1056484620
+ },
+ "chatterbox/t3_cfg.safetensors": {
+  "lfs": true,
+  "path": "t3_cfg.safetensors",
+  "repo": "ResembleAI/chatterbox",
+  "rev": "5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18",
+  "sha256": "914cb1696f47527fe8852ca8f1fe1fa63cb34f76f9c715e84e067b744dd0da81",
+  "size": 2129653744
+ },
+ "chatterbox/tokenizer.json": {
+  "lfs": false,
+  "path": "tokenizer.json",
+  "repo": "ResembleAI/chatterbox",
+  "rev": "5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18",
+  "sha256": "d71e3a44eabb1784df9a68e9f95b251ecbf1a7af6a9f50835856b2ca9d8c14a5",
+  "size": 25470
+ },
+ "pocket-tts/english/embeddings/alba.safetensors": {
+  "lfs": true,
+  "path": "languages/english/embeddings/alba.safetensors",
+  "repo": "kyutai/pocket-tts-without-voice-cloning",
+  "rev": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+  "sha256": "5850f417028fb2bf6de31e5e395e56ee7a21ac0e52ef31aebd4a6a2847d72e9c",
+  "size": 6244152
+ },
+ "pocket-tts/english/embeddings/anna.safetensors": {
+  "lfs": true,
+  "path": "languages/english/embeddings/anna.safetensors",
+  "repo": "kyutai/pocket-tts-without-voice-cloning",
+  "rev": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+  "sha256": "626a19a37e3cbf5cac1e6893748c3f0dd2081b26b1ce787ae0deb42cb1ddb7f6",
+  "size": 7620408
+ },
+ "pocket-tts/english/embeddings/azelma.safetensors": {
+  "lfs": true,
+  "path": "languages/english/embeddings/azelma.safetensors",
+  "repo": "kyutai/pocket-tts-without-voice-cloning",
+  "rev": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+  "sha256": "3073cbb90cd659fbfe15aa38449ddd4588c6d6c1a1de64fa36422bbb95f96b4e",
+  "size": 7178040
+ },
+ "pocket-tts/english/embeddings/bill_boerst.safetensors": {
+  "lfs": true,
+  "path": "languages/english/embeddings/bill_boerst.safetensors",
+  "repo": "kyutai/pocket-tts-without-voice-cloning",
+  "rev": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+  "sha256": "a4510681c5ca6ac978b9fee83fc8a0d6569f7627b380caab0c5d23c53e4c0607",
+  "size": 6539064
+ },
+ "pocket-tts/english/embeddings/caro_davy.safetensors": {
+  "lfs": true,
+  "path": "languages/english/embeddings/caro_davy.safetensors",
+  "repo": "kyutai/pocket-tts-without-voice-cloning",
+  "rev": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+  "sha256": "90309a130521328aa79f33b5ccc6008ba26163f621967455c0ed5c7b9e2854fd",
+  "size": 5064504
+ },
+ "pocket-tts/english/embeddings/charles.safetensors": {
+  "lfs": true,
+  "path": "languages/english/embeddings/charles.safetensors",
+  "repo": "kyutai/pocket-tts-without-voice-cloning",
+  "rev": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+  "sha256": "007c66f069aa3a564139974e5d4e1e1902ae95d91e76963bee64f4309a75cf8f",
+  "size": 6195000
+ },
+ "pocket-tts/english/embeddings/cosette.safetensors": {
+  "lfs": true,
+  "path": "languages/english/embeddings/cosette.safetensors",
+  "repo": "kyutai/pocket-tts-without-voice-cloning",
+  "rev": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+  "sha256": "5f0a7ce2562a9320f026bd0694c8cc18f14e8140795f46e08eddb4f1fd410aed",
+  "size": 6244152
+ },
+ "pocket-tts/english/embeddings/eponine.safetensors": {
+  "lfs": true,
+  "path": "languages/english/embeddings/eponine.safetensors",
+  "repo": "kyutai/pocket-tts-without-voice-cloning",
+  "rev": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+  "sha256": "ea923ff050147966af1c7ebd0978fd16f099ead813dfcd1fd2f927d709307f50",
+  "size": 6932280
+ },
+ "pocket-tts/english/embeddings/eve.safetensors": {
+  "lfs": true,
+  "path": "languages/english/embeddings/eve.safetensors",
+  "repo": "kyutai/pocket-tts-without-voice-cloning",
+  "rev": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+  "sha256": "4444e6c2671a068ce385bba95fa6dd079e6432e51979ad1bfccd48d618363412",
+  "size": 6145848
+ },
+ "pocket-tts/english/embeddings/fantine.safetensors": {
+  "lfs": true,
+  "path": "languages/english/embeddings/fantine.safetensors",
+  "repo": "kyutai/pocket-tts-without-voice-cloning",
+  "rev": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+  "sha256": "2c3cde0d2324a9bf4d77dc28f9bfb9fe78e8e1f8c29a412f035fb4855b09fda3",
+  "size": 6440760
+ },
+ "pocket-tts/english/embeddings/george.safetensors": {
+  "lfs": true,
+  "path": "languages/english/embeddings/george.safetensors",
+  "repo": "kyutai/pocket-tts-without-voice-cloning",
+  "rev": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+  "sha256": "566330f66e20f95efd4fbea1e399e26dd84cf8e3ab1606e0114604e473dbc9fd",
+  "size": 5900088
+ },
+ "pocket-tts/english/embeddings/jane.safetensors": {
+  "lfs": true,
+  "path": "languages/english/embeddings/jane.safetensors",
+  "repo": "kyutai/pocket-tts-without-voice-cloning",
+  "rev": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+  "sha256": "f802b7b0ce91578dc5448e1cdf4827695e64a34cc6b2f95989dc335082522887",
+  "size": 7325496
+ },
+ "pocket-tts/english/embeddings/javert.safetensors": {
+  "lfs": true,
+  "path": "languages/english/embeddings/javert.safetensors",
+  "repo": "kyutai/pocket-tts-without-voice-cloning",
+  "rev": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+  "sha256": "2bfe465c053195e9650cbdee889de3c941971ced3f2c69f71ad3e91cde202948",
+  "size": 6145848
+ },
+ "pocket-tts/english/embeddings/jean.safetensors": {
+  "lfs": true,
+  "path": "languages/english/embeddings/jean.safetensors",
+  "repo": "kyutai/pocket-tts-without-voice-cloning",
+  "rev": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+  "sha256": "61a8e5b72bdffc69d58b6dc070e0b2e46ad9fc70c420916ab19f40fe111287ec",
+  "size": 6096696
+ },
+ "pocket-tts/english/embeddings/marius.safetensors": {
+  "lfs": true,
+  "path": "languages/english/embeddings/marius.safetensors",
+  "repo": "kyutai/pocket-tts-without-voice-cloning",
+  "rev": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+  "sha256": "05621a1fa88bfe110063dd6fd206d0262891e374a36a04edc309317e961f14c9",
+  "size": 6244152
+ },
+ "pocket-tts/english/embeddings/mary.safetensors": {
+  "lfs": true,
+  "path": "languages/english/embeddings/mary.safetensors",
+  "repo": "kyutai/pocket-tts-without-voice-cloning",
+  "rev": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+  "sha256": "fc75f7c7cefa8c0b1957ac564037dfaac053dd067ceeffff27982f87314b5a35",
+  "size": 5949240
+ },
+ "pocket-tts/english/embeddings/michael.safetensors": {
+  "lfs": true,
+  "path": "languages/english/embeddings/michael.safetensors",
+  "repo": "kyutai/pocket-tts-without-voice-cloning",
+  "rev": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+  "sha256": "9f6538650ed3b664ab847d05244f51f04db22ce7ea00e2b285f51d91d6308ce0",
+  "size": 7128888
+ },
+ "pocket-tts/english/embeddings/paul.safetensors": {
+  "lfs": true,
+  "path": "languages/english/embeddings/paul.safetensors",
+  "repo": "kyutai/pocket-tts-without-voice-cloning",
+  "rev": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+  "sha256": "940ebd4c051aec0a9f7802f5ba36f3265be68029f5ae01c4b1322d50cfb4e03d",
+  "size": 6833976
+ },
+ "pocket-tts/english/embeddings/peter_yearsley.safetensors": {
+  "lfs": true,
+  "path": "languages/english/embeddings/peter_yearsley.safetensors",
+  "repo": "kyutai/pocket-tts-without-voice-cloning",
+  "rev": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+  "sha256": "f0eb3f23bb8e2ce5203a27ee4369ebeba07eda564cecebd84ccbdb4d9507cbca",
+  "size": 3639088
+ },
+ "pocket-tts/english/embeddings/stuart_bell.safetensors": {
+  "lfs": true,
+  "path": "languages/english/embeddings/stuart_bell.safetensors",
+  "repo": "kyutai/pocket-tts-without-voice-cloning",
+  "rev": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+  "sha256": "5f1131db588c711127179a65f9eaaeb23b1ff0f5d460352e066c447858abdeb8",
+  "size": 5064504
+ },
+ "pocket-tts/english/embeddings/vera.safetensors": {
+  "lfs": true,
+  "path": "languages/english/embeddings/vera.safetensors",
+  "repo": "kyutai/pocket-tts-without-voice-cloning",
+  "rev": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+  "sha256": "fe136ebb9c88b65803e73ab8fc04fcc7faaa5aa790559bdab3d2382826eea44a",
+  "size": 6686520
+ },
+ "pocket-tts/english/model.safetensors": {
+  "lfs": true,
+  "path": "languages/english/model.safetensors",
+  "repo": "kyutai/pocket-tts-without-voice-cloning",
+  "rev": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
+  "sha256": "4c56cbd171c63e8a26ea61f5d48b8a0cd8f3c51f4652c0ab9a19bfcced8c931d",
+  "size": 219029196
+ },
+ "pocket-tts/english/tokenizer.json": {
+  "lfs": false,
+  "path": "languages/english/tokenizer.json",
+  "repo": "kyutai/pocket-tts-without-voice-cloning",
+  "rev": "00eac05ed3d16bdc3f6b5d598874019c34a89214",
+  "sha256": "f498428e1eafee50492f7be13dc9bfafcfc12e508cd0eb1b01c92ecd5d8c6687",
+  "size": 245020
+ },
+ "qwen3-tts-0.6b/config.json": {
+  "lfs": false,
+  "path": "config.json",
+  "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+  "rev": "85e237c12c027371202489a0ec509ded67b5e4b5",
+  "sha256": "81aca2b6fac304944d8acf345272d8a9a727d5fc2e2e66b222ab4729340c7455",
+  "size": 4908
+ },
+ "qwen3-tts-0.6b/generation_config.json": {
+  "lfs": false,
+  "path": "generation_config.json",
+  "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+  "rev": "85e237c12c027371202489a0ec509ded67b5e4b5",
+  "sha256": "f1b90b4513f3b34c62851049e2492d7b4c5940daf1276f89c82b8ef04127f3aa",
+  "size": 245
+ },
+ "qwen3-tts-0.6b/merges.txt": {
+  "lfs": false,
+  "path": "merges.txt",
+  "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+  "rev": "85e237c12c027371202489a0ec509ded67b5e4b5",
+  "sha256": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3",
+  "size": 1671839
+ },
+ "qwen3-tts-0.6b/model.safetensors": {
+  "lfs": true,
+  "path": "model.safetensors",
+  "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+  "rev": "85e237c12c027371202489a0ec509ded67b5e4b5",
+  "sha256": "bc3c7e785eb961179c25450d1acff03f839e0002f2f3a5aeb67b5735c0fa2adb",
+  "size": 1811626576
+ },
+ "qwen3-tts-0.6b/preprocessor_config.json": {
+  "lfs": false,
+  "path": "preprocessor_config.json",
+  "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+  "rev": "85e237c12c027371202489a0ec509ded67b5e4b5",
+  "sha256": "efdde1022ea9d76928bf7a9cd53139138f5ba2e466e837f08f6105ab1af1c119",
+  "size": 127
+ },
+ "qwen3-tts-0.6b/speech_tokenizer/config.json": {
+  "lfs": false,
+  "path": "speech_tokenizer/config.json",
+  "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+  "rev": "85e237c12c027371202489a0ec509ded67b5e4b5",
+  "sha256": "ee65bb901c876664ab8707c487157aa1a6ee57c65969b28fb5ec9dc211e68167",
+  "size": 2336
+ },
+ "qwen3-tts-0.6b/speech_tokenizer/configuration.json": {
+  "lfs": false,
+  "path": "speech_tokenizer/configuration.json",
+  "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+  "rev": "85e237c12c027371202489a0ec509ded67b5e4b5",
+  "sha256": "6bc26d64eb5024b4d1dab5a52371958b429256d6c9d59787f1f5294a54e0cebd",
+  "size": 76
+ },
+ "qwen3-tts-0.6b/speech_tokenizer/model.safetensors": {
+  "lfs": true,
+  "path": "speech_tokenizer/model.safetensors",
+  "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+  "rev": "85e237c12c027371202489a0ec509ded67b5e4b5",
+  "sha256": "836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258",
+  "size": 682293092
+ },
+ "qwen3-tts-0.6b/speech_tokenizer/preprocessor_config.json": {
+  "lfs": false,
+  "path": "speech_tokenizer/preprocessor_config.json",
+  "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+  "rev": "85e237c12c027371202489a0ec509ded67b5e4b5",
+  "sha256": "fcb3805e597e786d4067706e602f6688524640f8d3396790e2e09b5942fcbdfb",
+  "size": 234
+ },
+ "qwen3-tts-0.6b/tokenizer_config.json": {
+  "lfs": false,
+  "path": "tokenizer_config.json",
+  "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+  "rev": "85e237c12c027371202489a0ec509ded67b5e4b5",
+  "sha256": "dc3c31c3bdaedd5016382bb3cbe07323026775ad51f5a4fb564505992ae4a670",
+  "size": 7344
+ },
+ "qwen3-tts-0.6b/vocab.json": {
+  "lfs": false,
+  "path": "vocab.json",
+  "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+  "rev": "85e237c12c027371202489a0ec509ded67b5e4b5",
+  "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+  "size": 2776833
+ },
+ "qwen3-tts-1.7b/config.json": {
+  "lfs": false,
+  "path": "config.json",
+  "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+  "rev": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+  "sha256": "17a07f527a1c25ea30b4e023a184482a23d3e279d697b1dc81b1bde498d29cf9",
+  "size": 4908
+ },
+ "qwen3-tts-1.7b/generation_config.json": {
+  "lfs": false,
+  "path": "generation_config.json",
+  "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+  "rev": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+  "sha256": "f1b90b4513f3b34c62851049e2492d7b4c5940daf1276f89c82b8ef04127f3aa",
+  "size": 245
+ },
+ "qwen3-tts-1.7b/merges.txt": {
+  "lfs": false,
+  "path": "merges.txt",
+  "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+  "rev": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+  "sha256": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3",
+  "size": 1671839
+ },
+ "qwen3-tts-1.7b/model.safetensors": {
+  "lfs": true,
+  "path": "model.safetensors",
+  "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+  "rev": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+  "sha256": "38b1d5971bdbd982b561cccec982669a53b0537c3cf5e9bd4778ed07bb2f5137",
+  "size": 3833402552
+ },
+ "qwen3-tts-1.7b/preprocessor_config.json": {
+  "lfs": false,
+  "path": "preprocessor_config.json",
+  "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+  "rev": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+  "sha256": "efdde1022ea9d76928bf7a9cd53139138f5ba2e466e837f08f6105ab1af1c119",
+  "size": 127
+ },
+ "qwen3-tts-1.7b/tokenizer_config.json": {
+  "lfs": false,
+  "path": "tokenizer_config.json",
+  "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+  "rev": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+  "sha256": "dc3c31c3bdaedd5016382bb3cbe07323026775ad51f5a4fb564505992ae4a670",
+  "size": 7344
+ },
+ "qwen3-tts-1.7b/vocab.json": {
+  "lfs": false,
+  "path": "vocab.json",
+  "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+  "rev": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+  "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+  "size": 2776833
+ },
+ "qwen3-tts-speaker-encoder/1.7b/model.safetensors": {
+  "lfs": false,
+  "partial": "speaker_encoder.",
+  "path": "model.safetensors",
+  "repo": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+  "rev": "fd4b254389122332181a7c3db7f27e918eec64e3",
+  "sha256": "29d4c887b963202c5289a0dea52650dd73eb696bc1b507f9cc446b8e1af9cd02",
+  "size": 24010176,
+  "source_sha256": "38fc7fc51c5e776e840414b6fd443962e9411b9654888fd7913e4da643cb857c"
+ }
+}

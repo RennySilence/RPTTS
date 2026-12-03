@@ -1,0 +1,17 @@
+# RTTS Custom: the Chatterbox worker's environment (.venv-chatterbox). setup_engines.ps1 installs PyTorch first
+# (2.14.1 with torchaudio 2.11.0, the same PyTorch as the character voices: Resemble AI pinned 2.6.0, and Chatterbox
+# was measured to run the same on 2.14.1, which also supports RTX 50-series cards), then chatterbox-tts without its
+# dependencies (they would pull in gradio and PyTorch 2.6), then these. Versions tested together on 2026-11-29.
+numpy==2.5.5
+librosa==0.11.0
+s3tokenizer==0.3.0
+transformers==5.2.0
+diffusers==0.29.0
+# (the commit's source archive rather than git+https: installing then doesn't need the Git program; same files)
+resemble-perth @ https://github.com/resemble-ai/Perth/archive/ff1c8ac55a976971245cdd53c18d6131ca00d993.zip
+conformer==0.3.2
+safetensors==0.5.3
+pyloudnorm==0.2.0
+omegaconf==2.4.0
+huggingface-hub==1.33.0
+soundfile==0.14.0

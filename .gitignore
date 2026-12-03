@@ -6,8 +6,35 @@ __pycache__/
 *.pyc
 *.bak
 
+# RTTS Custom: the two Python environments setup_rvc.ps1 makes (RTTS's own, and the RVC worker's with PyTorch)
+.venv/
+.venv-rvc/
+# ... and the PyTorch voice engines' environments (setup_engines.ps1), and the translation worker's
+.venv-chatterbox/
+.venv-pocket/
+.venv-qwen3tts/
+.venv-translate/
+
+# The exe build_exe.ps1 puts in this folder
+RPTTS.exe
+_internal/
+
+# Local backups (settings, profiles, a previous exe); private to this PC
+backups/
+# Benchmark results and test audio (the scripts in benchmarks/ write them)
+benchmarks/results/
+benchmarks/checks/*.log
+benchmarks/checks/smoke-out/
+
 # Build output (build.bat / make_installer.bat)
 build/
 dist/
 installer_output/
 *.spec
+
+# Claude Code session files (local preview config, settings)
+.claude/
+
+# built CUDA kernels (tts_worker/kernels/build_kernels.py)
+tts_worker/kernels/build/
+tts_worker/kernels/*.pyd

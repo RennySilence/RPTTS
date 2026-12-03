@@ -1,0 +1,7 @@
+# RTTS Custom: the translation worker's environment (.venv-translate, translate_worker\). CTranslate2 runs the
+# translation models on the processor (int8); there is no PyTorch and nothing uses the graphics card. Versions tested
+# together on 2026-12-02 (Python 3.13, Windows 11, Ryzen 7 5700).
+ctranslate2==4.9.1
+sentencepiece==0.2.3
+numpy==2.5.5
+pyyaml==6.0.4

@@ -1,0 +1,41 @@
+{\rtf1\ansi\ansicpg1252\deff0\deflang1033
+{\fonttbl{\f0\fswiss\fcharset0 Segoe UI;}}
+\viewkind4\uc1
+\pard\sa120\sl252\slmult1\f0\fs18
+{\b\fs24 Before you install RPTTS\par}
+This page says what RPTTS is, who made it, what this installer does and what happens to your data. The README that comes with RPTTS says the same, with links to everything it uses.\par
+{\b\fs20 A small project for roleplay\par}
+RPTTS (Roleplay Text-to-speech) speaks what you type in Roblox chat through a virtual microphone, so others hear it in voice chat, optionally in a character's voice. It started as a small project for roleplay, and I hope you enjoy it.\par
+{\b\fs20 This is a beta\par}
+Expect bugs and rough edges. Please report problems on GitHub: github.com/RennySilence/RPTTS/issues\par
+{\b\fs20 Built on RTTS\par}
+RPTTS is a custom build of RTTS (Roblox Text-to-Speech) by the RTTS contributors, an open-source project under the MIT licence: github.com/RobloxTTS/RTTS. RPTTS is not made or endorsed by the RTTS team. If you like RPTTS, please support the original project too: star it, report bugs or contribute on GitHub.\par
+{\b\fs20 Made with AI assistance\par}
+The majority of the work on RPTTS (its code, tests, documentation and this installer) was done with the help of AI coding assistants: Claude Code by Anthropic and Codex by OpenAI. The voices themselves are AI speech models that run on your PC.\par
+{\b\fs20 Your data: no data collection\par}
+\pard\fi-200\li200\tx200\sa60\sl252\slmult1
+\bullet\tab No account, no ads, no analytics and no telemetry. RPTTS never sends what you type, your voice, your Roblox name or anything about your PC to the RPTTS developer or to anyone else.\par
+\bullet\tab Speech, translation and character voices are made on your PC.\par
+\bullet\tab While RPTTS is started (Start, F6), it reads your keyboard to catch the chat messages you type, by default only while Roblox is the active window. Keystrokes are never saved or sent.\par
+\bullet\tab Settings, character profiles and logs stay on your PC, in %APPDATA%\\RTTS-Custom. Diagnostics are off unless you turn them on; they are local files that never contain your messages.\par
+\bullet\tab If the original RTTS is installed, RPTTS's first start copies its settings once (voice, keys, look). The original is only read, never changed.\par
+\pard\sa120\sl252\slmult1
+{\b\fs20 When RPTTS uses the internet\par}
+\pard\fi-200\li200\tx200\sa60\sl252\slmult1
+\bullet\tab Update check (you can turn it off on the next pages or in Settings): when RPTTS starts, it asks GitHub (api.github.com) for the latest RPTTS release. GitHub sees your IP address and the RPTTS version, as with any website. An update downloads from GitHub only after you agree, unless you turn on automatic installs, and only runs if its checksum matches.\par
+\bullet\tab Voices: a voice model downloads the first time you pick it, from its official source (Hugging Face or GitHub), pinned to one version and checked by SHA-256.\par
+\bullet\tab Translation, if you turn it on: a language's model downloads once, from Hugging Face (Japanese) or the University of Helsinki's server object.pouta.csc.fi (Mandarin, Polish), checked by SHA-256.\par
+\bullet\tab Voice engine setup, if you choose it: Python (from Astral's server releases.astral.sh, via uv), PyTorch and other libraries (from PyPI and download.pytorch.org) and Chatterbox's source code (from GitHub).\par
+\bullet\tab VB-CABLE, if you choose it: from VB-Audio's own server, download.vb-audio.com.\par
+\pard\sa120\sl252\slmult1
+Nothing else. RPTTS doesn't contact the original RTTS project or any server of the RPTTS developer.\par
+{\b\fs20 What this installer does\par}
+\pard\fi-200\li200\tx200\sa60\sl252\slmult1
+\bullet\tab Installs RPTTS for your Windows account only, without administrator rights, in the folder you choose (normally %LOCALAPPDATA%\\Programs\\RPTTS), and adds Start menu shortcuts (a desktop shortcut if you tick it).\par
+\bullet\tab Downloads uv 0.13.1 by Astral from GitHub (checked by SHA-256), the tool that sets up voice engines.\par
+\bullet\tab Only if you choose them: sets up character voices and PyTorch voice engines in their own windows (large downloads), and downloads VB-CABLE and starts VB-Audio's own installer. Windows then asks for administrator permission. VB-CABLE is a separate product by VB-Audio Software (donationware), not part of RPTTS.\par
+\bullet\tab Changes nothing else on your PC and adds nothing that runs when Windows starts. Setup writes a log to your Temp folder.\par
+\bullet\tab To uninstall, use Windows Settings > Apps. It removes everything this installer and the voice setup added, and asks before deleting your downloaded voices, character voices and settings.\par
+\pard\sa120\sl252\slmult1
+By continuing, you install RPTTS under the MIT licence shown on the previous page. RPTTS.exe also contains parts under their own licences, including the GPL-3.0 (eSpeak NG, phonemizer): THIRD_PARTY_LICENSES.txt in the RPTTS folder lists them with their source code. Voice models have their own licences, listed in the README.\par
+}
