@@ -1,5 +1,45 @@
 # Changelog
 
+## RPTTS 0.9.1 (Beta)
+
+The first update after the public beta, from your feedback. Thank you to everyone who tested 0.9.0.
+
+- **Clearer messages when a voice engine can't start.** RPTTS now says what happened in one sentence and what helps:
+  the engine isn't set up yet, the voice needs an NVIDIA graphics card this PC doesn't have (said before anything is
+  downloaded), a download failed, files are missing or damaged, the disk is full, or the graphics card ran out of
+  memory. Technical details and the download links are behind a **Details** button instead of filling the message.
+- **Set up button.** When an engine isn't set up, the message has a **Set up** button: RPTTS runs that engine's setup
+  in its own window and loads the voice when it is done. The old "Set up PyTorch voices" name is gone everywhere: it
+  is **Start menu > RPTTS > Set up voice engines**.
+- **Voice engines on this PC** (Info & guides): which voices run on your PC, which aren't set up yet, which are slow
+  without an NVIDIA card and which can't run, with Set up buttons. The Voice page says so under the voice engine too.
+- **No more surprise messages after switching voices.** A message sent while a voice was loading is now skipped if
+  you pick another voice before it is ready (it used to wait and play much later in the new voice), and so is a
+  message that waited more than 2 minutes for a voice to load. Messages sent while a voice loads are still spoken by
+  it once it is ready.
+- **Loading shows its progress:** the status bar shows each step of starting a voice engine and the seconds so far.
+- **Italian voices:** Italian is a speaking language now, with eSpeak, Kokoro (Sara, Nicola), Piper (Serena, medium
+  and high), Qwen3-TTS's nine speakers and Pocket TTS (Kyutai's Italian model: Giovanni and the English voices'
+  speakers, downloaded when you pick one, about 355 MB).
+- **Translate into Italian:** Translate my speech now does English to Italian too (OPUS-MT, downloaded once when you
+  pick it), with the dictionary, like Japanese, Mandarin and Polish.
+- **Japanese with Pocket TTS:** a community Japanese model for Pocket TTS (takuma104's, CC BY 4.0) with ten voices;
+  it runs on the processor like Pocket TTS's English (downloaded when you pick a Japanese voice, about 226 MB).
+- **Japanese and Mandarin with Kokoro:** Kokoro's five Japanese and eight Mandarin voices, read the way they were
+  made (misaki's readings). They need a one-time setup (about 300 MB, on the processor): RPTTS offers a **Set up**
+  button the first time you pick one, and it is in **Info & guides > Voice engines on this PC** and the Start menu
+  (**Set up Japanese and Mandarin for Kokoro**). Kokoro also reads a message translated into Japanese or Mandarin
+  with any of its voices. Hexgrad, Kokoro's author, rates the Mandarin voices as the weakest (little training data).
+- **A clearer voice engine setup:** the setup window explains uv's "minor version link" error (os error 448), which
+  appears when the installer sets up a voice engine and is harmless (Windows' RedirectionGuard, a protection the
+  installer turns on). Python is installed anyway, and the setup carries on as before.
+- **A beginner's guide to character voices** in the README: what RVC is and how it differs from a voice engine,
+  `.pth` and `.index` files, where voice models come from, importing step by step, pitch and index strength, why the
+  voice underneath matters, graphics card or processor, and what to do when something sounds wrong. Also: how to
+  record, find, check and share diagnostics when you ask for help.
+- Diagnostics files record the RPTTS version, report a message stopped at the length limit with its own timings (they
+  showed the previous message's), and keep no Windows user name in the error messages they quote.
+
 ## RPTTS 0.9.0 (Beta)
 
 The first public beta of **RPTTS (Roleplay Text-to-speech)**, a custom build of RTTS 1.1.1 for roleplay. It started

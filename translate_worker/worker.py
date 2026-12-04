@@ -19,7 +19,7 @@ import threading
 import time
 import traceback
 
-PROTOCOL = 1
+PROTOCOL = 2          # must equal rtts_tts.PROTOCOL: RTTS talks to this worker through rtts_tts.TTSWorker
 # Intel OpenMP (CTranslate2's thread pool) keeps its threads spinning for 200 ms after every parallel region by
 # default: after each translation that would keep processor cores busy for nothing while a game runs. RTTS sets
 # KMP_BLOCKTIME=1 (ms; measured: rtts_translate.WORKER_ENV); this default only applies when started by hand.

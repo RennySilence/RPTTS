@@ -518,63 +518,67 @@ class Engine(BaseEngine):
         fixed = (opts.get("instruct") or "").strip()      # an instruction given in the options holds for all
         level, after_speech, stats, total = None, False, [], 0
         chain = {"kind": None, "made_s": 0.0}             # [random:long]'s first part (the second avoids its kind)
-        for kind, value, style in segments:
-            if cancelled():
-                return
-            if kind == "fx":                        # (long takes, a laughing fit up to 8 s, go out in pieces)
-                for piece in fx_pieces(value, level, after_speech, cancelled, self.sr):
-                    total += piece.size
-                    yield piece
-                after_speech = False
-                continue
-            part_voice = voice
-            if kind == "native":                    # the sound made by the model: its own text and instruction
-                words, instruction = NATIVE[value]
-                part_opts = dict(opts, instruct=instruction)
-                part_opts.pop("language", None)     # (a sound, not words: the voice's own language)
-                cap_s = NATIVE_MAX_S
-            elif kind == "improv":                  # improvisation: its own text, instruction, language, sampling
-                if value == "random:long+":
-                    left = IMPROV_S["random:long"] - chain["made_s"]
-                    if left < IMPROV_CHAIN_MIN_S:
-                        continue
-                    words, part_voice, part_opts, _cap = self._improv_part("random", voice, opts, len(stats),
-                                                                           avoid=chain["kind"])
-                    cap_s = left
-                else:
-                    words, part_voice, part_opts, cap_s = self._improv_part(value, voice, opts, len(stats))
-                    if value == "random:long":
-                        cap_s = IMPROV_S["random"]          # the first of the two parts (the second gets the rest)
-            else:
-                words = apply_tags(value)
-                if not any(c.isalnum() for c in words):
+        try:
+            for kind, value, style in segments:
+                if cancelled():
+                    return
+                if kind == "fx":                        # (long takes, a laughing fit up to 8 s, go out in pieces)
+                    for piece in fx_pieces(value, level, after_speech, cancelled, self.sr):
+                        total += piece.size
+                        yield piece
+                    after_speech = False
                     continue
-                part_opts = dict(opts, instruct=fixed or style or "")
-                cap_s = segment_budget(words)
-            cap, made = int(self.sr * cap_s), 0
-            for piece in self._stream_text(words, part_voice, part_opts, cancelled):
-                piece = np.asarray(piece, dtype=np.float32).reshape(-1)
-                if made + piece.size > cap:                   # this part ran away: end it here, go on
-                    piece = piece[:max(0, cap - made)].copy()
-                    k = min(piece.size, self.sr // 50)
-                    if k:
-                        piece[piece.size - k:] *= np.linspace(1.0, 0.0, k, dtype=np.float32)
-                    self.log("Stopped a part at its length limit (%.1f s): %r" % (cap / float(self.sr), words[:40]))
-                made += piece.size
-                level = speech_level(level, piece)
-                after_speech = True
-                yield piece
-                if made >= cap:
-                    break
-            total += made
-            if kind == "improv" and value == "random:long":
-                chain.update(kind=self.last_improv, made_s=made / float(self.sr))
-            stats.append(self.stats if kind != "improv" else
-                         dict(self.stats, improv=self.last_improv, cap_s=cap_s, capped=made >= cap))
-        tone = tone_text(opts) if self.instruct_ok else None
-        self.stats = {"parts": len(segments), "audio_s": total / float(self.sr),
-                      "instruct": " | ".join(fixed or s or tone or "-" for k, _v, s in segments if k == "text"),
-                      "part_stats": stats}
+                part_voice = voice
+                if kind == "native":                    # the sound made by the model: its own text and instruction
+                    words, instruction = NATIVE[value]
+                    part_opts = dict(opts, instruct=instruction)
+                    part_opts.pop("language", None)     # (a sound, not words: the voice's own language)
+                    cap_s = NATIVE_MAX_S
+                elif kind == "improv":                  # improvisation: its own text, instruction, language, sampling
+                    if value == "random:long+":
+                        left = IMPROV_S["random:long"] - chain["made_s"]
+                        if left < IMPROV_CHAIN_MIN_S:
+                            continue
+                        words, part_voice, part_opts, _cap = self._improv_part("random", voice, opts, len(stats),
+                                                                               avoid=chain["kind"])
+                        cap_s = left
+                    else:
+                        words, part_voice, part_opts, cap_s = self._improv_part(value, voice, opts, len(stats))
+                        if value == "random:long":
+                            cap_s = IMPROV_S["random"]          # the first of the two parts (the second gets the rest)
+                else:
+                    words = apply_tags(value)
+                    if not any(c.isalnum() for c in words):
+                        continue
+                    part_opts = dict(opts, instruct=fixed or style or "")
+                    cap_s = segment_budget(words)
+                cap, made = int(self.sr * cap_s), 0
+                for piece in self._stream_text(words, part_voice, part_opts, cancelled):
+                    piece = np.asarray(piece, dtype=np.float32).reshape(-1)
+                    if made + piece.size > cap:                   # this part ran away: end it here, go on
+                        piece = piece[:max(0, cap - made)].copy()
+                        k = min(piece.size, self.sr // 50)
+                        if k:
+                            piece[piece.size - k:] *= np.linspace(1.0, 0.0, k, dtype=np.float32)
+                        self.log("Stopped a part at its length limit (%.1f s): %r" % (cap / float(self.sr), words[:40]))
+                    made += piece.size
+                    level = speech_level(level, piece)
+                    after_speech = True
+                    yield piece
+                    if made >= cap:
+                        break
+                total += made
+                if kind == "improv" and value == "random:long":
+                    chain.update(kind=self.last_improv, made_s=made / float(self.sr))
+                stats.append(self.stats if kind != "improv" else
+                             dict(self.stats, improv=self.last_improv, cap_s=cap_s, capped=made >= cap))
+        finally:
+            # (in finally: a message stopped early reports its finished parts, not the previous message's)
+            tone = tone_text(opts) if self.instruct_ok else None
+            self.stats = {"parts": len(segments), "audio_s": total / float(self.sr),
+                          "instruct": " | ".join(fixed or s or tone or "-" for k, _v, s in segments
+                                                 if k == "text"),
+                          "part_stats": stats}
 
     def _improv_part(self, key, voice, opts, n, avoid=None):
         """(text, voice, options, seconds allowed) for one improvisation part ([random], [jsing] ...): a kind (picked
@@ -648,11 +652,13 @@ class Engine(BaseEngine):
                 yield audio
         finally:
             gen.close()
-        total = clock()
-        self.stats = {"first_s": first, "total_s": total, "audio_s": samples / 24000.0, "pieces": n,
-                      "steps": steps, "instruct": instruct, "language": language,
-                      "rtf": (samples / 24000.0) / total if total else None,
-                      "first_timing": first_timing, "steps_ms": round(steps_ms, 1),
-                      "ms_per_step": round(steps_ms / steps, 2) if steps else None,
-                      "speech_ms": round(1000 * stage["dec_s"], 1), "decodes": stage["decs"],
-                      "prep_ms": round(1000 * stage["prep_s"], 1), "weights": self.weights}
+            # (here, so a message the worker stops early, at the length limit or cancelled, reports its own numbers
+            # rather than the previous message's)
+            total = clock()
+            self.stats = {"first_s": first, "total_s": total, "audio_s": samples / 24000.0, "pieces": n,
+                          "steps": steps, "instruct": instruct, "language": language,
+                          "rtf": (samples / 24000.0) / total if total else None,
+                          "first_timing": first_timing, "steps_ms": round(steps_ms, 1),
+                          "ms_per_step": round(steps_ms / steps, 2) if steps else None,
+                          "speech_ms": round(1000 * stage["dec_s"], 1), "decodes": stage["decs"],
+                          "prep_ms": round(1000 * stage["prep_s"], 1), "weights": self.weights}

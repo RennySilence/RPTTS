@@ -86,6 +86,19 @@ MODELS = {
         licence="CC BY 4.0", author="Helsinki-NLP (University of Helsinki), OPUS-MT / Tatoeba-MT",
         home="https://github.com/Helsinki-NLP/Tatoeba-Challenge/tree/master/models/eng-pol",
         source_prefix="", styles=("xnum", "zx"), split="sentence", decode={"beam": 4}, disk_mb=86, ram_mb=130),
+    # RPTTS 0.9.1: Italian, the same family and recipe as Polish (a Marian "transformer-align", one target language,
+    # no language token), trained on OPUS + back-translations. Tatoeba test BLEU 48.3 / chrF 0.696 (its README).
+    # Measured here (translate_eval.py, references translate_lines.IT): beam 4 chrF 76.3 vs greedy 75.1 for +18 ms;
+    # no broken-looking sentences; placeholders 7/7 in both styles, "zx" first (names chrF 79 vs 77: with "xnum" the
+    # model glued an article to names, "l'Kaito"); the accents it types as apostrophes are fixed (italian_accents).
+    "opus-mt-en-it": dict(
+        name="OPUS-MT (English to Italian)", src="en", tgt="it", recipe="opus-mt", params="~77M",
+        files=[dict(name="translate/downloads/opus-mt-en-it.zip", url=TATOEBA + "eng-ita/opus+bt-2021-04-14.zip",
+                    size=267209615, sha="c122e572b85a31a8a6f7e52690a266768840fd4df81b50599bb6f7e489f8bc0d",
+                    unpack="translate/downloads/opus-mt-en-it")],
+        licence="CC BY 4.0", author="Helsinki-NLP (University of Helsinki), OPUS-MT / Tatoeba-MT",
+        home="https://github.com/Helsinki-NLP/Tatoeba-Challenge/tree/master/models/eng-ita",
+        source_prefix="", styles=("zx", "xnum"), split="sentence", decode={"beam": 4}, disk_mb=86, ram_mb=130),
 }
 # styles: placeholder styles in the order tried (PLACEHOLDER_STYLES says why these); split: "sentence" ("short" = a short message whole: measured, it
 # dropped sentences now and then); decode: beam size and options for the worker (OPUS-MT zh: greedy had the best
@@ -94,7 +107,8 @@ MODELS = {
 
 # (source language, target language) -> model id. English -> English is passthrough (no model). The target is the
 # voice's language or Voice > Into (session 8: any of these, whatever the voice speaks; Polish has no voice of its own)
-PAIRS = {("en", "ja"): "fugumt-en-ja", ("en", "zh"): "opus-mt-en-zh", ("en", "pl"): "opus-mt-en-pl"}
+PAIRS = {("en", "ja"): "fugumt-en-ja", ("en", "zh"): "opus-mt-en-zh", ("en", "pl"): "opus-mt-en-pl",
+         ("en", "it"): "opus-mt-en-it"}
 SOURCE = "en"                               # what the player types (the only source language so far)
 
 
@@ -222,7 +236,7 @@ def restore(output, slots, style):
 # ----------------------------------------------------------------------------------------------- the dictionary
 DICT_FORMAT = "rtts-translation-dictionary"
 DICT_VERSION = 1
-DICT_LANGUAGES = ("all", "ja", "zh", "pl", "en")   # "all" = every language that is translated (not English passthrough)
+DICT_LANGUAGES = ("all", "ja", "zh", "pl", "it", "en")   # "all" = every language that is translated (not English passthrough)
 MAX_ENTRIES = 2000
 MAX_TERM = 80
 MAX_REPLACEMENT = 200
@@ -480,7 +494,7 @@ def suspect(out, src, lang=None):
     # Japanese / Chinese take about 0.3-0.7 characters per English letter)
     if lang in NO_SPACE and len(src_core) >= 20 and len(core) < 0.2 * len(src_core):
         return "short"
-    if lang not in (None, SOURCE) and lang not in NO_SPACE:     # (session 8) a Latin-script target (Polish)
+    if lang not in (None, SOURCE) and lang not in NO_SPACE:     # (session 8) a Latin-script target (Polish, Italian)
         if CJK.search(out):
             return "script"
         if LOOP_WORDS.search(core) and not LOOP_WORDS.search(src_core):   # "Wycofać się! Wycofać się! Wycofać się!"
@@ -489,7 +503,7 @@ def suspect(out, src, lang=None):
         # "Okay okay okay")
         if core.lower() == src_core and len({w.lower() for w in re.findall(r"[A-Za-z']+", src)}) >= 3:
             return "untranslated"
-        # a dropped clause or sentence (Polish takes about 0.9-1.3 letters per English letter)
+        # a dropped clause or sentence (Polish takes about 0.9-1.3 letters per English letter, Italian 1.0-1.3)
         if len(src_core) >= 30 and len(core) < 0.4 * len(src_core):
             return "short"
     return None
@@ -641,6 +655,49 @@ def clean_output(text):
     return re.sub(r"\s{2,}", " ", text).strip()
 
 
+# RPTTS 0.9.1: OPUS-MT Italian often types a word's final accented vowel as vowel + apostrophe, the typewriter way
+# ("perche'", "unita'", "E' stato", "c'e'"), and the voices then stress the wrong syllable (eSpeak's rules read
+# "perche'" as PERche). Such a word becomes the accented letter when it has two or more syllables or is one of the
+# usual accented short words; an apostrophe before a letter is an elision ("dov'e'" -> "dov'è"), and true
+# truncations stay as they are ("un po'", "di' a lui", "fa'", "va'").
+IT_FINAL = re.compile(r"(?<![A-Za-zÀ-ÿ])([A-Za-z]*[aeiouAEIOU])['’](?![A-Za-zÀ-ÿ])")
+IT_SHORT = {"e": "è", "gia": "già", "piu": "più", "puo": "può", "cio": "ciò",
+            "giu": "giù", "si": "sì", "li": "lì", "la": "là", "ne": "né",
+            "se": "sé", "cioe": "cioè"}
+IT_GRAVE = {"a": "à", "e": "è", "i": "ì", "o": "ò", "u": "ù"}
+QUOTE_OPEN = re.compile(r"(^|[\s(\[\"])['‘’][A-Za-z]")
+
+
+def italian_accents(text, english="", keep=()):
+    """See IT_FINAL. `keep`: dictionary words, never changed; nothing changes if the English quotes with single
+    quotes (a closing quote after a vowel would look like an accent)."""
+    if QUOTE_OPEN.search(english) or QUOTE_OPEN.search(text):
+        return text
+    banned = set()
+    for word in keep:
+        for m in re.finditer(re.escape(word), text):
+            banned.update(range(m.start(), m.end() + 1))
+
+    def fix(m):
+        if m.start() in banned or m.end() - 1 in banned:
+            return m.group(0)
+        word = m.group(1)
+        low = word.lower()
+        if low in IT_SHORT:
+            new = IT_SHORT[low]
+        elif len(re.findall(r"[aeiou]+", low)) >= 2:
+            last = low[-1]
+            new = low[:-1] + ("é" if last == "e" and (low.endswith("che") or low.endswith("tre"))
+                              else IT_GRAVE[last])
+        else:
+            return m.group(0)
+        if word.isupper() and len(word) > 1:
+            return new.upper()
+        return "".join(c.upper() if o.isupper() else c for o, c in zip(word, new))
+
+    return IT_FINAL.sub(fix, text)
+
+
 def without_tags(text):
     """(the message without its tags, [(offset in that text, raw tag)])."""
     plain, tags = [], []
@@ -733,6 +790,10 @@ def translate_message(text, lang, entries, run, styles=STYLE_ORDER, split="sente
         report["suspect_left"] = len(left)
         report["suspect_why"] = [suspect(u.rest, u.english(), lang) for u in left]
 
+    if lang == "it":                             # (RPTTS 0.9.1) "perche'" -> "perché" (see italian_accents)
+        for u in units:
+            if u.result and u.how != "copy":
+                u.result = italian_accents(u.result, u.text, [u.term_text(a, b, e) for a, b, e in u.terms])
     joiner = "" if lang in NO_SPACE else " "
     if lang in NO_SPACE:                         # a sentence that lost its full stop / ? / ! gets it back
         for u in units:
@@ -906,8 +967,9 @@ class Translator:
         w.script = self.app_dir / "translate_worker" / "worker.py"
         w.extra_env = dict(WORKER_ENV)
         if not w.python_exe.is_file():
-            raise TranslateError("Translation isn't set up yet: run setup_engines.ps1 -Engine translate in the RTTS "
-                                 "Custom folder.")
+            raise TranslateError("Translation isn't set up yet: use Start menu > RPTTS > Set up voice engines and "
+                                 "pick Translate my speech (from the source code: setup_engines.ps1 -Engine "
+                                 "translate).")
         t = time.perf_counter()
         w.start()
         w.set_priority(self.priority)

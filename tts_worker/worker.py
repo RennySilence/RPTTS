@@ -29,7 +29,7 @@ import traceback
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
-PROTOCOL = 1
+PROTOCOL = 2                   # must equal rtts_tts.PROTOCOL (2: load progress replies, etype in errors)
 SR = 24000                     # every engine here makes 24 kHz audio (what RTTS's streaming and RVC expect)
 
 # Idle OpenMP threads sleep instead of spinning (spinning keeps processor cores busy that the game needs), and
@@ -357,18 +357,22 @@ class Worker:
             opts.update(json.loads(os.environ["RTTS_TTS_OPTIONS"]))
             log("Engine options from RTTS_TTS_OPTIONS: %s" % os.environ["RTTS_TTS_OPTIONS"])
         req = dict(req, options=opts)
+        self._progress(req, "device")
         device, text = pick_device(req.get("device"), opts.get("cuda_wait"))
+        self._progress(req, "code")
         mod = importlib.import_module(ENGINES[name])
         t = time.perf_counter()
         self.engine = None
         if device == "cuda":
             torch.cuda.empty_cache()
             torch.cuda.reset_peak_memory_stats()
+        self._progress(req, "model")
         self.engine = mod.Engine(req["model_dir"], req.get("variant") or "", device, req.get("options") or {}, log)
         if threads > 0:                     # again: an engine may set its own when it is imported (Pocket TTS: 1)
             torch.set_num_threads(max(1, min(threads, os.cpu_count() or 4)))
         load_s = time.perf_counter() - t
         t = time.perf_counter()
+        self._progress(req, "warmup")
         try:
             self.engine.warm()
         except Exception as e:
@@ -385,6 +389,14 @@ class Worker:
             info["vram_peak_mb"] = round(torch.cuda.max_memory_allocated() / 2 ** 20)
         log("Loaded %s %s on %s in %.2f s (warm-up %.2f s)" % (name, req.get("variant") or "", text, load_s, warm_s))
         return info
+
+    def _progress(self, req, step):
+        """RPTTS 0.9.1: tell RTTS which step of a load is running (it shows it with the time so far). A reply with
+        "progress" and "more" is never the final reply; RTTS reads it and keeps waiting."""
+        try:
+            self.chan.write({"id": req.get("id"), "ok": True, "more": True, "progress": step})
+        except Exception:
+            pass
 
     def _need_engine(self):
         if self.engine is None:
@@ -432,6 +444,7 @@ class Worker:
         text = req.get("text") or ""
         budget = int(SR * float(req.get("budget_s") or speech_budget(text)))
         limited = False
+        eng.stats = {}                                  # (never the previous message's numbers in this reply)
         try:
             for piece in eng.stream(text, req.get("voice") or "", req.get("options") or {}, cancelled):
                 if cancelled():
@@ -621,7 +634,8 @@ def main():
             if not user:
                 log("Error in %s:\n%s" % (cmd, traceback.format_exc()))
             chan.write({"id": rid, "ok": False, "error": str(e) or e.__class__.__name__,
-                        "kind": "user" if user else "internal", "more": False, "fatal": cuda_broken(e)})
+                        "kind": "user" if user else "internal", "etype": e.__class__.__name__, "more": False,
+                        "fatal": cuda_broken(e)})
             if not user and cuda_broken(e):         # every later call would fail the same way: start afresh
                 log("The graphics card reported an error this worker can't recover from: ending it (RTTS starts a "
                     "fresh one and tries the message again)")

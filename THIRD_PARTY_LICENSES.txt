@@ -1,4 +1,4 @@
-RPTTS 0.9.0: third-party software in RPTTS.exe
+RPTTS 0.9.1: third-party software in RPTTS.exe
 ==============================================
 
 Written by installer/third_party_licenses.py when the installer is built.
@@ -17,7 +17,7 @@ phonemizer and eSpeak NG are under the GNU General Public License version 3 or l
 Lesser General Public License version 3. Because RPTTS.exe includes them, RPTTS.exe as a whole is distributed under
 the terms of the GPL version 3; RPTTS's own source code is MIT and can be used under the MIT licence on its own. The
 source code:
-- RPTTS 0.9.0: https://github.com/RennySilence/RPTTS (tag v0.9.0)
+- RPTTS 0.9.1: https://github.com/RennySilence/RPTTS (tag v0.9.1)
 - phonemizer 3.6.0: https://github.com/bootphon/phonemizer (this version: https://pypi.org/project/phonemizer/3.6.0/)
 - pynput 1.8.2: https://github.com/moses-palmer/pynput (this version: https://pypi.org/project/pynput/1.8.2/)
 - eSpeak NG 1.52.0 (espeak-ng.dll and espeak-ng-data): https://github.com/espeak-ng/espeak-ng (tag 1.52.0),

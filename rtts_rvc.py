@@ -79,7 +79,8 @@ class WorkerClient:
             return self.info
         self.stop()
         if not self.python_exe.is_file():
-            raise RVCError("The RVC environment is missing (%s). Run setup_rvc.ps1." % self.python_exe)
+            raise RVCError("Character voices aren't set up yet: use Start menu > RPTTS > Set up character voices "
+                           "(from the source code: setup_rvc.ps1). Missing: %s" % self.python_exe)
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         try:
             if self.log_path.stat().st_size > MAX_LOG_BYTES:
@@ -106,7 +107,7 @@ class WorkerClient:
             raise
         if self.info.get("protocol") != PROTOCOL:
             self.stop()
-            raise RVCError("The RVC worker is a different version. Run setup_rvc.ps1 again.")
+            raise RVCError("The character voice helper is from another RPTTS version: run the RPTTS installer again.")
         return self.info
 
     @staticmethod
@@ -406,8 +407,8 @@ class CharacterVoice:
     def setup_problem(self):
         """Why RVC can't run here (a message), or None if it is set up."""
         if not self.python_exe.is_file():
-            return ("Character voices aren't set up yet: run 'set up character voices' from the "
-                    "Start menu (or setup_rvc.ps1).")
+            return ("Character voices aren't set up yet: use Start menu > RPTTS > Set up character voices (from the "
+                    "source code: setup_rvc.ps1).")
         if not self.script.is_file():
             return "rvc_worker\\worker.py is missing."
         import importlib.util
@@ -415,7 +416,8 @@ class CharacterVoice:
         basemodels = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(basemodels)            # standard library only (no torch)
         if not basemodels.ready(self.base_dir):
-            return "The RVC base models are missing: set up character voices again."
+            return ("The character voice base models are missing: use Start menu > RPTTS > Set up character voices "
+                    "again (from the source code: setup_rvc.ps1).")
         return None
 
     def _ensure_worker(self, device):

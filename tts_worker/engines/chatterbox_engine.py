@@ -667,26 +667,29 @@ class Engine(BaseEngine):
         """A message with recorded sounds in it: each spoken part made as a message of its own, the takes played in
         between (level matched to the speech before them, in half-second pieces)."""
         level, after, total, stats = None, False, 0, []
-        for kind, value in parts:
-            if cancelled():
-                return
-            if kind == "fx":
-                for piece in fx_pieces(value, level, after, cancelled):
+        try:
+            for kind, value in parts:
+                if cancelled():
+                    return
+                if kind == "fx":
+                    for piece in fx_pieces(value, level, after, cancelled):
+                        total += piece.size
+                        yield piece
+                    after = False
+                    continue
+                # nothing to say in this part: no words and no sound Turbo makes (a lone style tag would make noise)
+                if not any(c.isalnum() for c in apply_tags(value)) and \
+                        not set(TAG_ALIASES.get(t, t) for t in tags_in(value)) & TURBO_SOUNDS:
+                    continue
+                for piece in self.stream(value, voice, opts, cancelled):    # no lengths left in it: one generation
+                    level = speech_level(level, piece)
                     total += piece.size
+                    after = True
                     yield piece
-                after = False
-                continue
-            # nothing to say in this part: no words and no sound Turbo makes (a lone style tag would make noise)
-            if not any(c.isalnum() for c in apply_tags(value)) and \
-                    not set(TAG_ALIASES.get(t, t) for t in tags_in(value)) & TURBO_SOUNDS:
-                continue
-            for piece in self.stream(value, voice, opts, cancelled):    # no lengths left in it: one generation
-                level = speech_level(level, piece)
-                total += piece.size
-                after = True
-                yield piece
-            stats.append(self.stats)
-        self.stats = {"parts": len(parts), "audio_s": total / 24000.0, "part_stats": stats}
+                stats.append(self.stats)
+        finally:
+            # (in finally: a message stopped early reports its finished parts, not the previous message's)
+            self.stats = {"parts": len(parts), "audio_s": total / 24000.0, "part_stats": stats}
 
     def stream(self, text, voice, opts, cancelled):
         torch = self.torch
@@ -714,46 +717,50 @@ class Engine(BaseEngine):
         chunk = 0
         if opts.get("seed") is not None:            # repeatable takes (tests, A/B listening sets)
             torch.manual_seed(int(opts["seed"]))
-        with torch.inference_mode():
-            text_tokens = self._text_tokens(text)
-            gen = (self._turbo_tokens if self.turbo else self._standard_tokens)(text_tokens, opts, cancelled)
-            t_mark = clock()
-            for tok in gen:
-                if tok < SPEECH_VOCAB:
-                    tokens.append(tok)
-                size = first_hop if chunk == 0 else (second_hop if chunk == 1 else hop)
-                if len(tokens) < offset + size + LOOKAHEAD:
-                    continue
+        try:
+            with torch.inference_mode():
+                text_tokens = self._text_tokens(text)
+                gen = (self._turbo_tokens if self.turbo else self._standard_tokens)(text_tokens, opts, cancelled)
+                t_mark = clock()
+                for tok in gen:
+                    if tok < SPEECH_VOCAB:
+                        tokens.append(tok)
+                    size = first_hop if chunk == 0 else (second_hop if chunk == 1 else hop)
+                    if len(tokens) < offset + size + LOOKAHEAD:
+                        continue
+                    times["t3_s"] += clock() - t_mark
+                    for audio in self._emit(tokens[:offset + size + LOOKAHEAD], offset, False, state, times, clock):
+                        if first is None:
+                            first = clock()
+                        samples += audio.size
+                        n_out += 1
+                        yield audio
+                    offset += size
+                    chunk += 1
+                    t_mark = clock()
+                    if cancelled():
+                        gen.close()
+                        return
                 times["t3_s"] += clock() - t_mark
-                for audio in self._emit(tokens[:offset + size + LOOKAHEAD], offset, False, state, times, clock):
+                if cancelled():
+                    return
+                if not tokens:
+                    raise ValueError("Chatterbox made no speech for that message")
+                final = tokens + [S3GEN_SIL] * 3                           # as Resemble's code ends a message
+                for audio in self._emit(final, offset, True, state, times, clock):
                     if first is None:
                         first = clock()
                     samples += audio.size
                     n_out += 1
                     yield audio
-                offset += size
-                chunk += 1
-                t_mark = clock()
-                if cancelled():
-                    gen.close()
-                    return
-            times["t3_s"] += clock() - t_mark
-            if cancelled():
-                return
-            if not tokens:
-                raise ValueError("Chatterbox made no speech for that message")
-            final = tokens + [S3GEN_SIL] * 3                           # as Resemble's code ends a message
-            for audio in self._emit(final, offset, True, state, times, clock):
-                if first is None:
-                    first = clock()
-                samples += audio.size
-                n_out += 1
-                yield audio
-        total = clock()
-        self.stats = dict({k: round(v, 3) for k, v in times.items()}, first_s=first, total_s=total,
-                          audio_s=samples / 24000.0, pieces=n_out, tokens=len(tokens),
-                          tok_per_s=len(tokens) / times["t3_s"] if times["t3_s"] else None,
-                          rtf=(samples / 24000.0) / total if total else None)
+        finally:
+            # (in finally, so a message the worker stops early, at the length limit or cancelled, reports its
+            # own numbers rather than the previous message's)
+            total = clock()
+            self.stats = dict({k: round(v, 3) for k, v in times.items()}, first_s=first, total_s=total,
+                              audio_s=samples / 24000.0, pieces=n_out, tokens=len(tokens),
+                              tok_per_s=len(tokens) / times["t3_s"] if times["t3_s"] else None,
+                              rtf=(samples / 24000.0) / total if total else None)
 
     def _emit(self, toks, offset, finalize, state, times, clock):
         torch = self.torch

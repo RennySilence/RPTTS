@@ -7,7 +7,7 @@ bundled with RTTS, and nothing runs anywhere but on your PC.
 | Engine | Code | Model weights |
 | --- | --- | --- |
 | Chatterbox, Chatterbox Turbo, Chatterbox Nano | [resemble-ai/chatterbox](https://github.com/resemble-ai/chatterbox) (MIT, commit ab55923). Its S3Gen decoder is adapted from [CosyVoice](https://github.com/FunAudioLLM/CosyVoice) (Apache-2.0). Watermarking: [resemble-ai/Perth](https://github.com/resemble-ai/Perth) (MIT) | [ResembleAI/chatterbox](https://huggingface.co/ResembleAI/chatterbox), [chatterbox-turbo](https://huggingface.co/ResembleAI/chatterbox-turbo), [chatterbox-nano](https://huggingface.co/ResembleAI/chatterbox-nano) (MIT) |
-| Pocket TTS | [kyutai-labs/pocket-tts](https://github.com/kyutai-labs/pocket-tts) 4.0.1 (MIT) | [kyutai/pocket-tts-without-voice-cloning](https://huggingface.co/kyutai/pocket-tts-without-voice-cloning) (CC BY 4.0) |
+| Pocket TTS | [kyutai-labs/pocket-tts](https://github.com/kyutai-labs/pocket-tts) 4.0.1 (MIT) | [kyutai/pocket-tts-without-voice-cloning](https://huggingface.co/kyutai/pocket-tts-without-voice-cloning) (CC BY 4.0): English and (RPTTS 0.9.1) Italian. Japanese (RPTTS 0.9.1): [takuma104/pocket-tts-ja-cc](https://huggingface.co/takuma104/pocket-tts-ja-cc) (CC BY 4.0), takuma104's fine-tune of Kyutai's [Pocket TTS](https://huggingface.co/kyutai/pocket-tts) (CC BY 4.0, Kyutai, arXiv 2509.06926) |
 | Qwen3-TTS 0.6B / 1.7B | [faster-qwen3-tts](https://github.com/andimarafioti/faster-qwen3-tts) 0.5.4 (MIT), qwen-tts-hf 0.1.1.post1 (Apache-2.0, a Transformers 5 build of [QwenLM/Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS)) | [Qwen3-TTS-12Hz-0.6B-CustomVoice](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice), [1.7B-CustomVoice](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice) (Apache-2.0) |
 
 Resemble AI retired Chatterbox in August 2026: the code and models stay public under MIT but are no longer
@@ -39,3 +39,23 @@ The built-in voices are Kyutai's precomputed states of recordings from these sou
 | Javert, Marius | voice donations | CC0 |
 | Cosette | Expresso | CC BY-NC 4.0 (non-commercial use only) |
 | Jean | EARS | CC BY-NC 4.0 (non-commercial use only) |
+
+Italian (RPTTS 0.9.1): Giovanni speaks Italian natively (Common Voice, CC0); the other Italian voices are the speakers
+above, as Kyutai computed them for its Italian model (same sources and licences). Kyutai's Spanish, German,
+Portuguese, French and Dutch speakers are not offered.
+
+### Pocket TTS Japanese (RPTTS 0.9.1)
+
+Model: [takuma104/pocket-tts-ja-cc](https://huggingface.co/takuma104/pocket-tts-ja-cc) (weights CC BY 4.0), by
+takuma104, fine-tuned from Kyutai's Pocket TTS (CC BY 4.0). Its model card asks users to credit the model and the
+original: **Pocket TTS Japanese by takuma104, based on Pocket TTS by Kyutai.** It was trained only on material its
+card lists as usable this way: YODAS3 Japanese (CC BY 3.0; YODAS v3, Chen et al., Interspeech 2026), the CC BY part of
+Emilia-YODAS Japanese (CC BY 4.0; Emilia, He et al., arXiv:2501.15907) and synthetic speech made with Irodori-TTS
+(MIT) from CC BY / CC BY-SA / public-domain texts. Its CC BY-NC sibling (`takuma104/pocket-tts-ja`) is not used.
+
+Its ten voices are short recordings the model's author made with Irodori-TTS-v4.1-Small (MIT) from text descriptions
+(nobody's voice; `voices/voices.json` describes them), downloaded with the model. RPTTS turns each into a voice state
+the first time it is used and keeps it next to them (`embeddings\`). The card points to Pocket TTS's prohibited uses,
+which include impersonating or cloning a voice without explicit and lawful consent and presenting generated speech
+as genuine recordings of real people or events. Known limits from the card: about 5 % of test sentences misread,
+rare looping, short trailing sounds.

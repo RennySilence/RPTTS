@@ -133,7 +133,8 @@ class Worker:
         from pipeline import Converter
         base_dir = req["base_dir"]
         if not basemodels.ready(base_dir):
-            raise UserError("The RVC base models are missing. Run setup_rvc.ps1 again.")
+            raise UserError("The character voice base models are missing: use Start menu > RPTTS > Set up "
+                            "character voices again (from the source code: setup_rvc.ps1).")
         dev, half, text = pick_device(req.get("device"))
         if self.conv is None or self.conv.device != dev or self.conv.half != half:
             self._drop_stream()

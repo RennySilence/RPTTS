@@ -114,14 +114,27 @@ function Find-OwnPython($version) {
         Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and (Test-Path "$($_.FullName)\python.exe") } |
         Sort-Object Name | Select-Object -Last 1 | ForEach-Object { "$($_.FullName)\python.exe" }
 }
+function Remove-VersionLinks {
+    # uv's "3.12"-style folder links; removing one leaves the Python it points to in place
+    Get-ChildItem "$root\python" -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint } |
+        ForEach-Object { [IO.Directory]::Delete($_.FullName) }
+}
 function Find-Python($version) {
     if ($Installed) {
+        Remove-VersionLinks
         $found = Find-OwnPython $version
         if (-not $found) {
             & $uv python install $version --no-bin --no-registry
-            Get-ChildItem "$root\python" -Directory | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint } |
-                ForEach-Object { [IO.Directory]::Delete($_.FullName) }      # removes the link, not what it points to
+            $code = $LASTEXITCODE
+            Remove-VersionLinks
             $found = Find-OwnPython $version
+            if ($found -and $code -ne 0) {
+                # Inno Setup 6.7 turns on Windows' RedirectionGuard, and the programs it starts inherit it: they can't
+                # follow a folder link made without administrator rights, such as the one uv makes beside the Python
+                # it has just installed (os error 448). Python itself is complete, and only its real folder is used.
+                Write-Host "Python $version is installed. The 'minor version link' error just above is expected when the RPTTS installer runs this, and harmless." -ForegroundColor Green
+            }
         }
         return $found
     }

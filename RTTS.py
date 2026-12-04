@@ -22,6 +22,7 @@ Made using AI (RTTS: mostly Claude; RPTTS: Claude Code and Codex)
 import atexit
 import contextlib
 import ctypes
+import errno
 import hashlib
 import json
 import os
@@ -61,7 +62,7 @@ APP_DESCRIPTION = "Roleplay Text-to-speech"
 APP_VERSION = "1.1.1"      # the original RTTS release this build is based on
 # RPTTS's own version: RPTTS.iss reads it (AppVersion, RPTTS-Setup-<version>.exe), and a GitHub release tagged
 # v<version> with that installer attached is what the updater offers. Bump it for every release.
-RPTTS_VERSION = "0.9.0"
+RPTTS_VERSION = "0.9.1"
 CURRENT_VERSION = RPTTS_VERSION if CUSTOM_BUILD else APP_VERSION
 USER_AGENT = ("RPTTS/" + RPTTS_VERSION) if CUSTOM_BUILD else ("RTTS/" + APP_VERSION)
 ORIGINAL_REPO_URL = "https://github.com/RobloxTTS/RTTS"     # the original project RPTTS is built on
@@ -100,7 +101,8 @@ if not FROZEN and str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 import rptts_ui  # noqa: E402
 from rtts_i18n import UI_FONTS, UI_LANGUAGES, set_ui_language, tr, windows_ui_language  # noqa: E402
-from rtts_rvc import CharacterVoice, Profiles, RVCError, find_index_file, guess_name, set_priority  # noqa: E402
+from rtts_rvc import (CharacterVoice, Profiles, RVCError, find_index_file, guess_name, popen_outside_bundle,  # noqa: E402
+                      set_priority)
 import rtts_stream  # noqa: E402
 import rtts_tts  # noqa: E402  (the PyTorch voice engines' worker processes)
 import rtts_tags  # noqa: E402  (what each engine does with chat tags: the Tags window)
@@ -331,6 +333,70 @@ POCKET_FILES = hf_files(*_PK, [
     ("pocket-tts/english/embeddings/%s.safetensors" % v, "languages/english/embeddings/%s.safetensors" % v, size, sha)
     for v, _label, size, sha in POCKET_VOICE_FILES])
 POCKET_VOICES = [(v, label, "en") for v, label, _size, _sha in POCKET_VOICE_FILES]
+# RPTTS 0.9.1: Pocket TTS in Italian and Japanese, a model of its own each, downloaded only when one of that language's
+# voices is picked (entry_files); English keeps its files and its plain voice ids, other languages' ids are
+# "<language>/<voice>". Italian is Kyutai's (same repository and licence, CC BY 4.0): Giovanni speaks Italian natively
+# (Common Voice, CC0), the others are the English voices' speakers computed by Kyutai for the Italian model (its
+# Spanish, German, Portuguese, French and Dutch speakers are left out). Japanese is takuma104/pocket-tts-ja-cc (CC BY 4.0,
+# Pocket TTS fine-tuned on CC BY speech; credit it and Kyutai's original): its ten voices are recordings made with
+# Irodori-TTS (MIT) from text descriptions, nobody's voice; the worker turns each into a voice state once (cached).
+POCKET_IT_VOICE_FILES = [
+    ("giovanni", "Giovanni (male)", 4130608, "5cede7852c7076f611750e4a8d3c95d19c6386852abc55940b3279f775fc5f9b"),
+    ("alba", "Alba (female)", 6244152, "259cc88884106f291c7bbff3139da1cc55bd1cdf57e7c988dcbd35818b35e105"),
+    ("anna", "Anna (female)", 7620408, "d980145802244a61136c4221b3b9a97935ce914e23c18c866df9446b77b8dbde"),
+    ("azelma", "Azelma (female)", 7178040, "8a1e0b615b9761f2665d4af6f9f8c5677d8527b15d7dc20829fa50157dac5fbe"),
+    ("eponine", "Eponine (female)", 6932280, "c199f2a04f4c101ebe573b7c978c47cdf2c8c626a5539cb73fda6c5a8b385a8f"),
+    ("eve", "Eve (female)", 6145848, "19bf7611b446437d8b134060f2f8256739f4c14b07dd289c531edc6811a4d330"),
+    ("fantine", "Fantine (female)", 6440760, "f7d900d34f3d4709ea3138d74a5d31956a0d78f7395b9fe1e758d754402622ed"),
+    ("jane", "Jane (female)", 7325496, "b9787a3a8e3d3e608c493bd24ec2880fe65717807f938a8c1565c126590acdc4"),
+    ("mary", "Mary (female)", 5949240, "1204c4898ccc02a91f9d1d560d99ff12617be985313583202c4e49c4cf0386be"),
+    ("vera", "Vera (female)", 6686520, "54f01613af6cf8ae4e9896f3a31207ccd3535b0e2f12db94591ed1423bac855a"),
+    ("caro_davy", "Caro (female)", 5064504, "58817a09c7caf0febddef1780111326f3d80fbc26e0ad585f7a033b09f208acf"),
+    ("cosette", "Cosette (female)", 6244152, "5e5000174fd46e5c84fbe9b72cd26313642519c29d46ff5e7b6f3ff3afd30942"),
+    ("charles", "Charles (male)", 6195000, "44d15fcbd75a80db6b73da991f57f5b0e581fabaa24d5d09b552866dacb2204a"),
+    ("george", "George (male)", 5900088, "14bfdfb5dbdc9ffab3eb457489aa60d586aaaa87fb381db10c598ca4b60b3a98"),
+    ("michael", "Michael (male)", 7128888, "fcb8bcbfe18f9875f2aa6c5d404972f7e46f9a9e155ecf88967d82cbc53dd143"),
+    ("paul", "Paul (male)", 6833976, "a98133aa0a75c221026e97cf7f6368f248301905f75fdcf6e4ccd79f6ae57139"),
+    ("javert", "Javert (male)", 6145848, "9e2bfcc88a8c7b3b364b955376cecf1ddffdfd3c9974aa318bcd817343c9b521"),
+    ("marius", "Marius (male)", 6244152, "f0ff88d23b2afb0f6ecb8f028b1c616a71295531a867746eb5a39561520b1cd9"),
+    ("jean", "Jean (male)", 6096696, "ffd5f2ea6323967270be8ab625b719bac3244f954e75e45d7f3dde49703bc7b6"),
+    ("bill_boerst", "Bill (male)", 6539064, "5aa040787c4d22ca349dbf4b6ccf1f664a9bf5ee12cf51b436ec73721d715ed9"),
+    ("peter_yearsley", "Peter (male)", 3639088, "1dce605726cfe85afa3ff0123011644e8ffcc8f02a58199c8606642a2c4698a0"),
+    ("stuart_bell", "Stuart (male)", 5064504, "ec0b8709bde934e65be2b2ebb791170ec2e5914012a1bf478e802d873ec41495"),
+]
+POCKET_IT_FILES = hf_files(*_PK, [
+    ("pocket-tts/italian/model.safetensors", "languages/italian/model.safetensors", 219029196,
+     "16365c43eaabee9b222cd414d6a48f0976b4800a21fe5d55253f645eff7eeb1f"),
+    ("pocket-tts/italian/tokenizer.json", "languages/italian/tokenizer.json", 246586,
+     "4bc1c0d4d54f9480183e94c94cfabf74fd89b0912537d4ef607d1982c4a381ec")] + [
+    ("pocket-tts/italian/embeddings/%s.safetensors" % v, "languages/italian/embeddings/%s.safetensors" % v, size, sha)
+    for v, _label, size, sha in POCKET_IT_VOICE_FILES])
+POCKET_JA_VOICE_FILES = [
+    ("female_01", "Calm announcer (female)", 660524, "8705798fd21b7366ed2d34f5283c6485786a16452d67deec87ffe2a56a1b957c"),
+    ("female_02", "Bright, cheerful (female)", 580466,
+     "fd1cc48a9cb629a207a2822acd3c352fe1d9384a5c7f8b97a782f71bd138aec6"),
+    ("female_03", "Gentle (female)", 666496, "5111236ec3d84e8917a4d890f049003725fb731b59225db6b5bd18d5d68f018f"),
+    ("female_04", "Low, cool (female)", 681930, "e94655416a5af4bcbcc58525477536c9efecb7e2bc325bfccf72da5d1980a619"),
+    ("female_05", "High, cute (female)", 711390, "b88f9e41463d33580f347e3468cd7be869b0acd82a7cd0e3545b921a91d89683"),
+    ("male_01", "Calm narrator (male)", 712364, "ffd3cbcfd1df333b36f0da01380c9e089cc7ba231eb07ba5e08c31741bcce116"),
+    ("male_02", "Bright, fresh (male)", 620204, "6950eca54884c6407b84194db6e591ffad2b9046e153c91afdd51ac60d193f42"),
+    ("male_03", "Gentle (male)", 658604, "06991df751082dea3ac9952167b1568fa1bb43572ea2c878b1251fc859de8237"),
+    ("male_04", "Deep, older (male)", 733484, "117426c2bb9766ac391c0c0bfc828fccda521a885fc72ab723d827d549fb8d63"),
+    ("male_05", "Light (male)", 627884, "bae9b4aba363a4d5fe99de402fa3c301f76109f62db6fe6e8f14ae3f5459005c"),
+]
+_PK_JA = ("takuma104/pocket-tts-ja-cc", "be230e44b52819d541c023b2bce01ae866ce162c")
+POCKET_JA_FILES = hf_files("takuma104/pocket-tts-ja-cc", "6bfc869a67f0a58fef45349d7f24c741c7ebb58c", [
+    ("pocket-tts/japanese/japanese.yaml", "japanese.yaml", 2795,          # (its config; it names the files below)
+     "0451a9c363e8d1139b378fb0a8b8fe2230bddfd8c216bfb1903ec305885e20bc")]) + hf_files(*_PK_JA, [
+    ("pocket-tts/japanese/model.safetensors", "japanese/model.safetensors", 219029196,
+     "308ed24b21023046d89529e9e6148cae7d1532ba66fc426134c02c9d664d96af"),
+    ("pocket-tts/japanese/tokenizer.model", "tokenizer.model", 60459,
+     "c30e3bc60da1f8bd0a320e518b945fe0e6195b7052dae09fcacb9b48c8c14841")] + [
+    ("pocket-tts/japanese/voices/%s.wav" % v, "voices/%s.wav" % v, size, sha)
+    for v, _label, size, sha in POCKET_JA_VOICE_FILES])
+POCKET_LANG_FILES = {"it": POCKET_IT_FILES, "ja": POCKET_JA_FILES}
+POCKET_ALL_VOICES = (POCKET_VOICES + [("it/" + v, label, "it") for v, label, _size, _sha in POCKET_IT_VOICE_FILES]
+                     + [("ja/" + v, label, "ja") for v, label, _size, _sha in POCKET_JA_VOICE_FILES])
 
 _Q06 = ("Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice", "85e237c12c027371202489a0ec509ded67b5e4b5")
 _Q17 = ("Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice", "0c0e3051f131929182e2c023b9537f8b1c68adfe")
@@ -361,12 +427,12 @@ QWEN_17B = hf_files(*_Q17, [
      "38b1d5971bdbd982b561cccec982669a53b0537c3cf5e9bd4778ed07bb2f5137")] + [
     ("qwen3-tts-1.7b/" + n, n, size, sha) for n, size, sha in _QWEN_TEXT]) + QWEN_TOKENIZER
 # Qwen3-TTS's nine speakers each speak every language it knows; a voice id is "<language>/<speaker>". Native
-# English speakers first. (Qwen3-TTS also speaks Italian and Korean, which RTTS doesn't list; Japanese is listed
-# since session 6, for "Translate my speech".)
+# English speakers first. (Qwen3-TTS also speaks Korean, which RTTS doesn't list; Japanese is listed since session 6,
+# for "Translate my speech", Italian since 0.9.1.)
 QWEN_SPEAKERS = [("ryan", "Ryan (male)"), ("aiden", "Aiden (male)"), ("vivian", "Vivian (female)"),
                  ("serena", "Serena (female)"), ("ono_anna", "Ono Anna (female)"), ("sohee", "Sohee (female)"),
                  ("uncle_fu", "Uncle Fu (male)"), ("dylan", "Dylan (male)"), ("eric", "Eric (male)")]
-QWEN_VOICES = [("%s/%s" % (lang, s), label, lang) for lang in ("en", "es", "fr", "pt", "de", "ru", "zh", "ja")
+QWEN_VOICES = [("%s/%s" % (lang, s), label, lang) for lang in ("en", "es", "fr", "pt", "de", "ru", "zh", "ja", "it")
                for s, label in QWEN_SPEAKERS]
 
 LARGE_MARK = "⚡"          # shown next to models with 1B+ parameters
@@ -383,6 +449,7 @@ def piper_files(path, mb, sha=None):
 # lists only its voices for that language, and models with none are hidden (see models_for()).
 LANGUAGES = [
     ("en", "English"), ("es", "Español"), ("fr", "Français"), ("pt", "Português (Brasil)"), ("de", "Deutsch"),
+    ("it", "Italiano"),       # RPTTS 0.9.1: eSpeak, Kokoro (2 voices) and Qwen3-TTS speak it
     ("hi", "हिन्दी"), ("ru", "Русский"), ("ar", "العربية"), ("zh", "中文 (普通话)"),
     ("ja", "日本語"),          # RTTS Custom (session 6): Qwen3-TTS's Japanese, for "Translate my speech"
 ]
@@ -413,8 +480,8 @@ ESPEAK_VOICES = [
     ("es+m3", "Male (Spain)", "es"),
     ("es+f3", "Female (Spain)", "es"),
 ]
-for _code, _voice in (("fr", "fr"), ("pt", "pt-br"), ("de", "de"), ("hi", "hi"), ("ru", "ru"), ("zh", "cmn"),
-                      ("pl", "pl")):
+for _code, _voice in (("fr", "fr"), ("pt", "pt-br"), ("de", "de"), ("it", "it"), ("hi", "hi"), ("ru", "ru"),
+                      ("zh", "cmn"), ("pl", "pl")):
     ESPEAK_VOICES += [(_voice, "Classic", _code), (_voice + "+m3", "Male", _code), (_voice + "+f3", "Female", _code)]
 # (RTTS Custom, session 8: Polish isn't a Voice > Language, so its eSpeak voices are never listed; they speak messages
 # translated into Polish when eSpeak is the voice, see translated_voice)
@@ -466,6 +533,10 @@ CATALOG = [
                  ("pratham-medium", "Pratham (male)",
                   piper_files("hi/hi_IN/pratham/medium/hi_IN-pratham-medium", 63.5,
                               "169964b0871667f6793416d4b35e97357a68ba1ad01df8580c28048989ee7693"), "hi"),
+                 # RPTTS 0.9.1: Italian (CC BY 4.0 data, synthetic: made with Qwen3-TTS; Piper 1.5 config)
+                 ("serena-medium", "Serena (female)",
+                  piper_files("it/it_IT/serena/medium/it_IT-serena-medium", 63.5,
+                              "fe4e26b2c1236e2a44d2e295cad564d94a0d8b0a9fca1ccdfd70dd4af3116eb5"), "it"),
                  ("irina-medium", "Irina (female)",
                   piper_files("ru/ru_RU/irina/medium/ru_RU-irina-medium", 63.2,
                               "8ff38212d23da300bbe3705c645e6e5b9475f0bfde01558eb17813e22acaaaaa"), "ru"),
@@ -488,7 +559,10 @@ CATALOG = [
                               "7ceb1fc0dab349418c5b54a639ae9ee595212d7c9ea422220d8419163d5cc985"), "es"),
                  ("thorsten-high", "Thorsten (male)",
                   piper_files("de/de_DE/thorsten/high/de_DE-thorsten-high", 113.9,
-                              "9df1c43c61149ef9b39e618e2b861fbe41e1fcea9390b2dac62e8761573ea4f1"), "de")]),
+                              "9df1c43c61149ef9b39e618e2b861fbe41e1fcea9390b2dac62e8761573ea4f1"), "de"),
+                 ("serena-high", "Serena (female)",
+                  piper_files("it/it_IT/serena/high/it_IT-serena-high", 114.2,
+                              "7462fbdf03727fb4c0c161286ad538fe6436b7e4b1c3059ef52930032475955f"), "it")]),
     dict(id="kokoro-fast", name="Kokoro Faster", kind="kokoro", where="local", params="82M params",
          note="Very natural, compressed for speed. Incl. 28 MB voice pack.",
          files=[KOKORO_VOICES, KOKORO_FAST]),
@@ -498,7 +572,8 @@ CATALOG = [
     # RTTS Custom: PyTorch voice engines, each in its own worker process and environment (rtts_tts.py). "folder" is
     # the model's folder in models\, "dirs" more folders it reads (options for the worker), "device" where it runs.
     dict(id="pocket-tts", name="Pocket TTS", kind="worker", engine="pocket", folder="pocket-tts", device="cpu",
-         where="local", params="100M params", files=POCKET_FILES, voices=POCKET_VOICES,
+         where="local", params="100M params", files=POCKET_FILES, voices=POCKET_ALL_VOICES,
+         lang_files=POCKET_LANG_FILES,
          note="Kyutai's quick voice, made for the processor. Speaks while it is made. Speed has no effect."),
     dict(id="chatterbox-nano", name="Chatterbox Nano", kind="worker", engine="chatterbox", variant="nano",
          folder="chatterbox-nano", dirs={"common_dir": "chatterbox-common"}, device="auto", where="local",
@@ -626,6 +701,9 @@ def translated_voice(engine, voice, lang):
             return voice, None
         if lang + "/" + speaker in ids:
             return lang + "/" + speaker, None
+    elif isinstance(engine, KokoroEngine):            # RPTTS 0.9.1: the voice as it is, that language's phonemes
+        own = KOKORO_LANGUAGES.get(voice[:1], "en")
+        return voice, (lang if lang != own and lang in KOKORO_SPEECH else None)
     elif isinstance(engine, ESpeakEngine):
         own = next((v[2] for v in ESPEAK_VOICES if v[0] == voice), None)
         base = next((v[0] for v in ESPEAK_VOICES if v[2] == lang and "+" not in v[0]), None)
@@ -651,8 +729,12 @@ def translated_voice(engine, voice, lang):
     return voice, "en"
 
 
-def speaks_language(entry, lang):
-    """The catalog entry has a voice of its own in `lang` (else a message translated into it is experimental)."""
+def speaks_language(entry, lang, voice=None):
+    """The catalog entry has a voice of its own in `lang` (else a message translated into it is experimental).
+    RPTTS 0.9.1: for a model with a model per language (Pocket TTS), what counts is the picked voice's model (`voice`):
+    an English voice's model reads Italian or Japanese text as English (a message never switches the model)."""
+    if voice is not None and entry.get("lang_files"):
+        return voice_language(entry, voice) == lang
     return bool(catalog_voices(entry, lang))
 
 
@@ -668,17 +750,30 @@ def entry_files(e, voice):
     if e["kind"] == "orpheus":
         return list(ORPHEUS_FILES)
     if e["kind"] == "worker":
-        return list(e["files"])
+        # RPTTS 0.9.1: a model with a model per language (Pocket TTS) needs that language's files ("" = English)
+        return list((e.get("lang_files") or {}).get(voice_language(e, voice) if voice else "", e["files"]))
     return []
 
 
+def model_language(e, voice):
+    """RPTTS 0.9.1: the language whose own model `voice` needs (Pocket TTS: "it", "ja"), or "" (the entry's main
+    model, also for every model that speaks all its languages with one model)."""
+    lang = voice_language(e, voice) if voice and e.get("lang_files") else ""
+    return lang if lang in (e.get("lang_files") or {}) else ""
+
+
 def engine_key(e, voice):
-    """What identifies a loaded engine: only Piper needs a new load when the voice changes."""
-    return (e["id"], voice if e["kind"] == "piper" else "")
+    """What identifies a loaded engine: Piper needs a new load when the voice changes, Pocket TTS (RPTTS 0.9.1)
+    when the voice is in another language (another model)."""
+    if e["kind"] == "piper":
+        return (e["id"], voice)
+    return (e["id"], model_language(e, voice))
 
 # Kokoro voices, best sounding first within each language. The first letter of a voice id is its language
-# (a / b = US / UK English, e = Spanish, f = French, h = Hindi, p = Brazilian Portuguese). Its Chinese voices
-# are left out: Kokoro's Chinese came out garbled in testing, and Piper's Chinese voice is clear.
+# (a / b = US / UK English, e = Spanish, f = French, h = Hindi, i = Italian, p = Brazilian Portuguese, j = Japanese,
+# z = Mandarin). RPTTS 0.9.1: the Japanese and Mandarin voices were made with misaki's readings, not eSpeak's (with
+# eSpeak's phonemes its Chinese came out garbled in testing): KokoroReaders reads those two languages (an optional
+# setup, setup_languages.ps1). Hexgrad grades them C to C- (Japanese) and D (Mandarin, little training data).
 VOICE_ORDER = [
     "af_heart", "af_bella", "af_nicole", "af_sarah", "af_sky", "af_aoede",
     "af_kore", "af_nova", "af_river", "af_alloy", "af_jessica",
@@ -688,19 +783,33 @@ VOICE_ORDER = [
     "bm_george", "bm_fable", "bm_lewis", "bm_daniel",
     "ef_dora", "em_alex", "em_santa",
     "ff_siwis",
+    "if_sara", "im_nicola",
     "hf_alpha", "hf_beta", "hm_omega", "hm_psi",
     "pf_dora", "pm_alex", "pm_santa",
+    "jf_alpha", "jf_gongitsune", "jf_tebukuro", "jf_nezumi", "jm_kumo",
+    "zf_xiaoxiao", "zf_xiaoyi", "zf_xiaobei", "zf_xiaoni", "zm_yunxi", "zm_yunjian", "zm_yunyang", "zm_yunxia",
 ]
 VOICE_KIND = {"af": "US female", "am": "US male", "bf": "UK female", "bm": "UK male",
-              "ef": "female", "em": "male", "ff": "female", "hf": "female", "hm": "male", "pf": "female", "pm": "male"}
-KOKORO_LANGUAGES = {"a": "en", "b": "en", "e": "es", "f": "fr", "h": "hi", "p": "pt"}
-KOKORO_ESPEAK = {"a": "en-us", "b": "en-gb", "e": "es", "f": "fr-fr", "h": "hi", "p": "pt-br"}   # its phonemizer's names
+              "ef": "female", "em": "male", "ff": "female", "hf": "female", "hm": "male", "pf": "female", "pm": "male",
+              "if": "female", "im": "male", "jf": "female", "jm": "male", "zf": "female", "zm": "male"}
+KOKORO_LANGUAGES = {"a": "en", "b": "en", "e": "es", "f": "fr", "h": "hi", "i": "it", "p": "pt", "j": "ja", "z": "zh"}
+KOKORO_ESPEAK = {"a": "en-us", "b": "en-gb", "e": "es", "f": "fr-fr", "h": "hi", "i": "it",
+                 "p": "pt-br"}                                                    # its phonemizer's names
+# RPTTS 0.9.1: the phonemizer for a message translated into one of Kokoro's languages (Voice > Into), whatever the
+# voice: the picked voice keeps its sound and reads the words with that language's pronunciation rules. Japanese and
+# Mandarin (KOKORO_READERS) are read by KokoroReaders instead of eSpeak.
+KOKORO_SPEECH = {"en": "en-us", "es": "es", "fr": "fr-fr", "hi": "hi", "it": "it", "pt": "pt-br", "ja": "ja", "zh": "zh"}
+KOKORO_READERS = ("ja", "zh")
+# RPTTS 0.9.1: voices much louder than the rest (measured: if_sara's level is 2-3x the others' and its peaks went past
+# full scale, so it clipped); their audio is scaled by this
+KOKORO_GAIN = {"if_sara": 0.5}
 DEFAULT_VOICE = "af_heart"
 
 MAX_CHAT_CHARS = 200          # Roblox's own chat limit
 CAPTURE_TIMEOUT = 90          # seconds, same as the original app
 LEAD_SILENCE = 0.15           # seconds of silence before the voice
 TAIL_SILENCE = 0.35           # seconds of silence after the voice
+MAX_LOAD_WAIT_S = 120        # RPTTS 0.9.1: a message waits this long for a model to load, then it is skipped
 ENGINE_RELEASE_WAIT = 15      # RTTS Custom: a model switch lets the message being made finish for this long
 UI_STALL_DUMP_S = 15          # RTTS Custom: the window not answering this long writes every thread's stack to a log
 CANCEL_FADE_S = 0.03          # RTTS Custom: a stopped message fades out over this long instead of cutting off
@@ -780,7 +889,13 @@ def git_commit():
 
 def error_text(e):
     """An exception for the diagnostics file without anything quoted from a message (quoted parts become '...')."""
-    return ("%s: %s" % (e.__class__.__name__, re.sub(r"(['\"]).*?\1", "'...'", str(e))))[:160]
+    if isinstance(e, EngineProblem) and e.__cause__ is not None:   # RPTTS 0.9.1: the error under the message
+        e = e.__cause__
+    text = re.sub(r"(['\"]).*?\1", "'...'", str(e))
+    home = os.path.expanduser("~")
+    if len(home) > 3:          # (a folder named in the error, such as a log's, keeps no Windows user name)
+        text = re.sub(re.escape(home), "~", text, flags=re.IGNORECASE)
+    return ("%s: %s" % (e.__class__.__name__, text))[:160]
 RVC_DEVICES = [("auto", "Automatic (GPU when possible)"), ("cuda", "Graphics card (NVIDIA CUDA)"),
                ("cpu", "Processor (slower)")]
 
@@ -1332,6 +1447,229 @@ class DownloadCancelled(Exception):
     """Raised inside a download when the user has already picked another model."""
 
 
+class EngineProblem(Exception):
+    """RPTTS 0.9.1: why a voice engine couldn't start, sorted by what helps (beta feedback: a missing engine, a card it
+    can't use and a failed download all gave the same message, with a list of download links and an old Start menu
+    name). summary: one sentence (the status bar shows it too); action: what to do about it; details: the technical
+    part behind the dialog's Details button (it can hold paths, so never the diagnostics file's); setup: the
+    setup_engines.ps1 -Engine name when setting that engine up (again) fixes it.
+
+    kind: "setup" (its environment isn't installed, or is broken), "busy" (being set up right now), "hardware" (no
+    card it can use), "files" (model files missing or damaged), "download", "disk" (no room), "memory", "install"
+    (RPTTS's own files: run the installer again) or "start" (anything else)."""
+
+    def __init__(self, kind, summary, action="", details="", setup=None):
+        super().__init__(summary)
+        self.kind = kind
+        self.summary = summary
+        self.action = action
+        self.details = details
+        self.setup = setup
+
+
+# RPTTS 0.9.1: the engines setup_engines.ps1 sets up (its -Engine names): the name its Set up button shows, the size
+SETUP_ENGINES = {"chatterbox": ("Chatterbox", "about 3 GB"), "pocket": ("Pocket TTS", "about 300 MB"),
+                 "qwen3": ("Qwen3-TTS", "about 3 GB"),
+                 # (RPTTS 0.9.1: not an engine but Kokoro's Japanese and Mandarin readers, set up by
+                 # setup_languages.ps1: rtts_tts.SETUP_SCRIPTS)
+                 "languages": ("Japanese and Mandarin for Kokoro", "about 300 MB")}
+SETUP_RUNNING = {}            # engine -> the setup process the Set up button started (while its window is open)
+CPU_ENGINES = "Kokoro, Piper, Pocket TTS, eSpeak"
+_NVIDIA = []
+
+
+def nvidia_present():
+    """RPTTS 0.9.1: this PC has an NVIDIA graphics card (NVML found one or, its DLL missing, a display adapter is named
+    NVIDIA). Checked once per run. RPTTS_TEST_NO_NVIDIA=1 pretends there is none (tests)."""
+    if os.environ.get("RPTTS_TEST_NO_NVIDIA"):
+        return False
+    if not _NVIDIA:
+        try:
+            found = best_gpu()["nvidia"] or any("nvidia" in a[0].lower() for a in display_adapters())
+        except Exception:
+            found = True               # can't tell: let the engine try (it says so itself when it can't)
+        _NVIDIA.append(found)
+    return _NVIDIA[0]
+
+
+def engine_setup_command(engine):
+    """RPTTS 0.9.1: the command that sets up one engine's environment in its own window: what Start menu > RPTTS > Set
+    up voice engines runs, for that engine only. None if setup_engines.ps1 isn't there."""
+    own = rtts_tts.SETUP_SCRIPTS.get(engine)       # RPTTS 0.9.1: a setup script of its own (Kokoro's readers)
+    script = APP_DIR / (own or "setup_engines.ps1")
+    if engine not in SETUP_ENGINES or not script.is_file():
+        return None
+    ps = Path(os.environ.get("SystemRoot") or "C:/Windows") / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    args = [str(ps) if ps.is_file() else "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+            "-File", str(script)] + ([] if own else ["-Engine", engine]) + ["-Pause"]
+    if FROZEN:
+        args.append("-Installed")      # an installed RPTTS: the installer's uv and Python, as the shortcut does
+    return args
+
+
+def disk_full(e):
+    return isinstance(e, OSError) and (e.errno == errno.ENOSPC or getattr(e, "winerror", None) in (39, 112))
+
+
+def no_space_problem(label, details):
+    return EngineProblem("disk", tr("There isn't enough free disk space for %s.") % label,
+                         tr("Free some space on the drive RPTTS is installed on, then pick the model again."), details)
+
+
+def worker_problem(entry, worker):
+    """RPTTS 0.9.1: what stops a PyTorch voice engine before anything is downloaded or started, as an EngineProblem
+    (None: nothing known). A model that needs CUDA on a PC without an NVIDIA card is said so first: its setup skips
+    it on such a PC, so "isn't set up yet" (beta feedback, Intel Iris Xe) sent people to a setup that can't help."""
+    name = entry["name"]
+    if entry.get("device") == "cuda" and not nvidia_present():
+        return EngineProblem(
+            "hardware", tr("%s needs an NVIDIA graphics card.") % name,
+            tr("This PC doesn't have one, so this model can't run here. These voice engines run on the processor: "
+               "%s.") % CPU_ENGINES,
+            tr("Graphics card: %s") % (best_gpu()["name"] or tr("No graphics card found")))
+    engine = entry["engine"]
+    label, size = SETUP_ENGINES.get(engine, (name, ""))
+    proc = SETUP_RUNNING.get(engine)
+    if proc is not None and proc.poll() is None:
+        return EngineProblem("busy", tr("%s is being set up right now.") % label,
+                             tr("Wait until its setup window says it is done, then pick the model again."))
+    what = worker.missing()
+    if what == "environment":
+        if engine_setup_command(engine):
+            action = tr("Click Set up to install it (%s, a few minutes), or pick a voice engine that is ready, "
+                        "like Kokoro.") % size
+        else:
+            action = tr("Use Start menu > RPTTS > Set up voice engines, or pick a voice engine that is ready, like "
+                        "Kokoro.")
+        return EngineProblem("setup", tr("%s isn't set up on this PC yet.") % label, action,
+                             tr("Its environment isn't there: %s") % worker.python_exe.parent.parent, setup=engine)
+    if what == "worker":
+        return EngineProblem("install", tr("Some of RPTTS's files are missing."),
+                             tr("Run the RPTTS installer again: your settings, voices and models are kept."),
+                             tr("Missing: %s") % worker.script)
+    return None
+
+
+def files_problem(entry, details, missing):
+    text = tr("Some of %s's model files are missing.") if missing else tr("Some of %s's model files look damaged.")
+    return EngineProblem("files", text % entry["name"],
+                         tr("Delete the model's folder (see Details), then pick the model again: RPTTS downloads "
+                            "it again."),
+                         details + "\n\n" + tr("Model folder: %s") % (MODEL_DIR / entry.get("folder", "")))
+
+
+def worker_error_problem(err, entry):
+    """RPTTS 0.9.1: a PyTorch voice engine's load error (rtts_tts.TTSError, with the worker's exception class) as an
+    EngineProblem, or None if it is none of the kinds below."""
+    name, engine = entry["name"], entry.get("engine", "")
+    text = str(err)
+    low = text.lower()
+    etype = getattr(err, "etype", None) or ""
+    details = "%s: %s" % (etype, text) if etype else text
+    if etype == "OutOfMemoryError" or "cuda out of memory" in low:
+        return EngineProblem(
+            "memory", tr("%s ran out of graphics card memory while it was loading.") % name,
+            tr("Close programs that use the graphics card, or lower the game's graphics settings, then pick it "
+               "again. Smaller models need less; Kokoro, Piper and Pocket TTS need none."), details)
+    if etype == "MemoryError" or "defaultcpuallocator" in low or "not enough memory" in low:
+        return EngineProblem("memory", tr("%s ran out of memory (RAM) while it was loading.") % name,
+                             tr("Close other programs, then pick it again, or pick a smaller model."), details)
+    if "nvidia" in low and "cuda" in low:          # tts_worker.worker.pick_device: no card PyTorch can use
+        return EngineProblem(
+            "hardware", tr("%s can't use this PC's graphics card.") % name,
+            tr("It needs an NVIDIA graphics card with a working driver. Update the graphics driver, or pick a voice "
+               "engine that runs on the processor: %s.") % CPU_ENGINES, details)
+    if etype in ("ModuleNotFoundError", "ImportError") or "dll load failed" in low:
+        label = SETUP_ENGINES.get(engine, (name,))[0]
+        return EngineProblem("setup", tr("%s's setup is incomplete or damaged.") % label,
+                             tr("Click Set up to repair it (it installs its packages again), then pick the model "
+                                "again."), details, setup=engine if engine_setup_command(engine) else None)
+    if etype in ("FileNotFoundError", "NotADirectoryError") or "no such file" in low:
+        return files_problem(entry, details, missing=True)
+    if any(s in low for s in ("safetensor", "headertoolarge", "invalid load key", "unexpected eof", "corrupt",
+                              "pytorchstreamreader", "central directory")):
+        return files_problem(entry, details, missing=False)
+    if "another rptts version" in low or "files are incomplete" in low:
+        return EngineProblem("install", tr("RPTTS's files don't match each other."),
+                             tr("Run the RPTTS installer again: your settings, voices and models are kept."), details)
+    return None
+
+
+def classify_engine_error(e, entry):
+    """RPTTS 0.9.1: any error from loading a voice engine as an EngineProblem (what the failure message says)."""
+    if isinstance(e, EngineProblem):
+        return e
+    name = entry["name"]
+    details = "%s: %s" % (e.__class__.__name__, e)
+    if disk_full(e):
+        return no_space_problem(name, details)
+    if isinstance(e, MemoryError):
+        return EngineProblem("memory", tr("%s ran out of memory (RAM) while it was loading.") % name,
+                             tr("Close other programs, then pick it again, or pick a smaller model."), details)
+    if isinstance(e, rtts_tts.TTSError):
+        found = worker_error_problem(e, entry)
+        if found is not None:
+            return found
+    low = str(e).lower()
+    if "protobuf parsing failed" in low or "invalid_protobuf" in low:      # a damaged ONNX file (Kokoro, Orpheus)
+        return files_problem(entry, details, missing=False)
+    if "is missing from" in low:                                           # Orpheus: llama-server.exe
+        return EngineProblem("install", tr("Some of RPTTS's files are missing."),
+                             tr("Run the RPTTS installer again: your settings, voices and models are kept."), details)
+    return EngineProblem("start", tr("%s couldn't start.") % name,
+                         tr("Pick it again to retry. If it keeps failing, pick another voice engine and report it on "
+                            "RPTTS's GitHub page with the error log (see Details)."), details)
+
+
+def fetch_files(files, label, status, prog, cancelled=None, speed=None):
+    """RPTTS 0.9.1: ensure_files, with a failed download reported as an EngineProblem: the links only in its details
+    (the old message listed every link, also when the download wasn't what failed)."""
+    try:
+        return ensure_files(files, label, status, prog, cancelled, speed)
+    except DownloadCancelled:
+        raise
+    except Exception as e:
+        details = "%s: %s" % (e.__class__.__name__, e)
+        if disk_full(e):
+            raise no_space_problem(label, details) from e
+        todo = [r for r in files if not remote_ready(r)]
+        links = "\n".join("%s\n    -> %s" % (r.url, MODEL_DIR / r.name) for r in todo)
+        raise EngineProblem(
+            "download", tr("Couldn't download %s.") % label,
+            tr("Check your internet connection, then pick the model again: files that finished are kept. Details "
+               "lists the files, if you'd rather download them in your browser."),
+            details + ("\n\n" + tr("Files still missing (link, then where it goes):") + "\n" + links if links else
+                       "")) from e
+
+
+def pc_status(entry, langs=()):
+    """RPTTS 0.9.1: can this model run on this PC? ("ok" | "warn" | "bad", one line). Under the model list only the
+    "warn" and "bad" lines show; Info & guides > Voice engines on this PC lists them all. `langs`: the languages it
+    will speak (App.kokoro_langs: Kokoro's Japanese and Mandarin need their readers)."""
+    kind = entry["kind"]
+    if kind == "kokoro" and set(langs) & set(KOKORO_READERS) and KokoroReaders.missing():
+        return "warn", tr("Kokoro's Japanese and Mandarin need a one-time setup (%s): Info & guides > Voice engines "
+                          "on this PC has its Set up button.") % SETUP_ENGINES["languages"][1]
+    if kind in ("espeak", "kokoro", "piper"):
+        return "ok", tr("Runs on the processor: works on any PC.")
+    if kind == "orpheus":
+        if best_gpu()["vram"] >= VRAM_GOOD_GB * GIB:
+            return "ok", tr("Runs on the graphics card.")
+        return "warn", tr("Large model: it may be slow on this PC's graphics card.")
+    if kind != "worker":
+        return "ok", ""
+    if entry.get("device") == "cuda" and not nvidia_present():
+        return "bad", tr("Not available on this PC: it needs an NVIDIA graphics card.")
+    label, size = SETUP_ENGINES.get(entry["engine"], (entry["name"], ""))
+    if rtts_tts.TTSWorker(APP_DIR, entry["engine"], DATA_DIR / "tts-worker.log").missing() == "environment":
+        return "warn", tr("%s isn't set up on this PC yet (%s): pick it to set it up.") % (label, size)
+    if entry.get("device") == "auto" and not nvidia_present():
+        return "warn", tr("Without an NVIDIA graphics card it runs on the processor: slow (experimental).")
+    if entry.get("device") == "cpu":
+        return "ok", tr("Set up. Runs on the processor: works on any PC.")
+    return "ok", tr("Set up and ready on this PC.")
+
+
 def download_file(url, dest, expected_size, expected_sha, progress):
     Path(dest).parent.mkdir(parents=True, exist_ok=True)      # the PyTorch voices keep their files in sub-folders
     part = Path(str(dest) + ".part")
@@ -1725,11 +2063,146 @@ class Engine:
         return ids[0] if ids else ""
 
 
+# RPTTS 0.9.1: in a Japanese or Mandarin message for Kokoro, runs of Latin letters (with the spaces, punctuation and
+# numbers between their words) are read by eSpeak's English, as Kokoro reads English; the rest by KokoroReaders
+_LATIN_WORD = r"[A-Za-zÀ-ɏ][A-Za-zÀ-ɏ0-9'’-]*"
+_LATIN_GAP = r"[\s,.!?;:\"()-]+"
+LATIN_RUN = re.compile(r"%s(?:%s(?:\d[\d.,]*%s)*%s)*[.!?,;:]*" % (_LATIN_WORD, _LATIN_GAP, _LATIN_GAP, _LATIN_WORD))
+WIDE_FORMS = re.compile(r"[０-９Ａ-Ｚａ-ｚ･-ﾟ]+")
+
+
+class KokoroReaders:
+    """RPTTS 0.9.1: reads Japanese and Mandarin for Kokoro. Its voices for them were made with misaki's readings (the
+    reader of Kokoro's own pipeline), which need Python packages RPTTS doesn't bundle: they run in a worker of their
+    own, g2p_worker/worker.py in .venv-languages (an optional setup: setup_languages.ps1). Japanese: misaki's cutlet
+    reader (MeCab, UniDic-lite); Mandarin: misaki's ZHG2P without a version (jieba, pypinyin), the modes Kokoro v1.0's
+    voices were made with. Started in the background when such a voice (or Voice > Into) is picked, else by the first
+    such message; ended with the engine. Measured: starts in 0.15 s, dictionaries 0.1 s (Japanese) and 0.8 s
+    (Mandarin), about 140 MB of memory with both, 1-2 ms a message; on the processor at below-normal priority."""
+    LOG = "reader-worker.log"
+
+    def __init__(self):
+        self.worker = None
+        self.lock = threading.Lock()      # starts and requests (never taken on the window thread)
+        self.loaded = set()               # languages whose dictionaries the worker has open
+        self.closed = False
+        self.preparing = False
+
+    @staticmethod
+    def make_worker():
+        w = rtts_tts.TTSWorker(APP_DIR, "languages", DATA_DIR / KokoroReaders.LOG, job_fn=end_with_rtts)
+        w.script = APP_DIR / "g2p_worker" / "worker.py"
+        return w
+
+    @classmethod
+    def missing(cls):
+        """What this PC lacks to read Japanese and Mandarin: "environment" (not set up), "worker" (RPTTS's own files
+        are incomplete) or None. Only looks for files: fine on the window thread."""
+        return cls.make_worker().missing()
+
+    @classmethod
+    def problem(cls):
+        """Why Kokoro can't read Japanese or Mandarin here, as an EngineProblem (its Set up button runs
+        setup_languages.ps1), or None."""
+        proc = SETUP_RUNNING.get("languages")
+        if proc is not None and proc.poll() is None:
+            return EngineProblem("busy", tr("Kokoro's Japanese and Mandarin are being set up right now."),
+                                 tr("Wait until the setup window says it is done, then speak again."))
+        w = cls.make_worker()
+        what = w.missing()
+        if what == "environment":
+            if engine_setup_command("languages"):
+                action = tr("Click Set up to install their reader (%s, a few minutes). Kokoro's other languages "
+                            "work without it.") % SETUP_ENGINES["languages"][1]
+            else:
+                action = tr("Use Start menu > RPTTS > Set up Japanese and Mandarin for Kokoro. Kokoro's other "
+                            "languages work without it.")
+            return EngineProblem("setup", tr("Kokoro's Japanese and Mandarin need a one-time setup on this PC."),
+                                 action, tr("Its environment isn't there: %s") % w.python_exe.parent.parent,
+                                 setup="languages")
+        if what == "worker":
+            return EngineProblem("install", tr("Some of RPTTS's files are missing."),
+                                 tr("Run the RPTTS installer again: your settings, voices and models are kept."),
+                                 tr("Missing: %s") % w.script)
+        return None
+
+    def _ensure(self, langs):
+        """(holding self.lock) The worker, running, with the dictionaries of `langs` open."""
+        if self.closed:
+            raise RuntimeError("Kokoro was closed")
+        w = self.worker
+        if w is None or not w.alive():
+            problem = self.problem()
+            if problem:
+                raise problem
+            w = self.make_worker()
+            t = time.perf_counter()
+            w.start()
+            w.set_priority("below")
+            self.worker, self.loaded = w, set()
+            rtts_diag.event("kokoro_readers_start", ms=round((time.perf_counter() - t) * 1000))
+            if self.closed:                         # (the engine was closed while it started)
+                self.worker = None
+                w.stop(why="Kokoro was closed")
+                raise RuntimeError("Kokoro was closed")
+        todo = sorted(set(langs) - self.loaded)
+        if todo:
+            reply = w.request({"cmd": "prepare", "langs": todo}, timeout=60)[0]
+            self.loaded.update(reply.get("loaded") or todo)
+            rtts_diag.event("kokoro_readers_prepare", langs=todo, ms=reply.get("ms"), mb=reply.get("private_mb"))
+        return w
+
+    def phonemes(self, lang, texts):
+        """misaki's reading of each of `texts` in `lang` ("ja" / "zh"). A worker that ended since the last message
+        is started again (once)."""
+        with self.lock:
+            for attempt in (0, 1):
+                w = self._ensure([lang])
+                try:
+                    reply = w.request({"cmd": "g2p", "lang": lang, "texts": list(texts)}, timeout=20)[0]
+                    return [str(p) for p in reply.get("phonemes") or []]
+                except rtts_tts.TTSError:
+                    if attempt or w.alive():
+                        raise
+                    log_error("Kokoro's reader worker ended; starting it again")
+
+    def prepare_soon(self, langs):
+        """Start the worker and open the dictionaries of `langs` in the background, so the first message doesn't
+        wait for them (about 1 s). Never waits (called on the window thread)."""
+        langs = set(langs) & set(KOKORO_READERS)
+        if not langs or self.closed or self.preparing or self.missing():
+            return
+        w = self.worker
+        if w is not None and w.alive() and langs <= self.loaded:
+            return
+        self.preparing = True
+
+        def run():
+            try:
+                with self.lock:
+                    self._ensure(langs)
+            except Exception:
+                log_error(traceback.format_exc())
+            finally:
+                self.preparing = False
+
+        threading.Thread(target=run, daemon=True, name="kokoro-readers").start()
+
+    def close(self):
+        """End the worker (the engine is replaced, or RPTTS closes). Never waits: RPTTS's window thread calls it when
+        RPTTS closes (the worker's job object ends it with RPTTS in any case)."""
+        self.closed = True
+        w, self.worker = self.worker, None
+        if w is not None:
+            threading.Thread(target=w.stop, kwargs={"why": "Kokoro was closed"}, daemon=True).start()
+
+
 class KokoroEngine(Engine):
     def __init__(self, model_path, voices_path):
         from kokoro_onnx import Kokoro
         self.k = Kokoro(str(model_path), str(voices_path))
         self.ids = set(self.k.get_voices())
+        self.readers = KokoroReaders()      # RPTTS 0.9.1: Japanese and Mandarin (its worker starts when needed)
         try:  # warm-up so the first real message isn't slow
             self.speak("Ready.", DEFAULT_VOICE if DEFAULT_VOICE in self.ids else sorted(self.ids)[0], 1.0)
         except Exception:
@@ -1739,11 +2212,51 @@ class KokoroEngine(Engine):
         got = [(v, voice_label(v)) for v in VOICE_ORDER if v in self.ids]
         return got or [(DEFAULT_VOICE, voice_label(DEFAULT_VOICE))]
 
+    def close(self):
+        self.readers.close()
+
+    def read(self, text, lang):
+        """RPTTS 0.9.1: Kokoro's phonemes for a Japanese or Mandarin message: its runs of Latin letters by eSpeak's
+        English (LATIN_RUN), the rest by KokoroReaders. A message without Japanese or Chinese text (English typed
+        for a Japanese voice) never needs the readers."""
+        # full-width letters and digits, half-width kana: one form each (not the punctuation: misaki reads "，" as
+        # ", " and a plain "," as "," with no pause after it)
+        text = WIDE_FORMS.sub(lambda m: unicodedata.normalize("NFKC", m.group(0)), text)
+        parts, pos = [], 0
+        for m in LATIN_RUN.finditer(text):
+            if m.start() > pos:
+                parts.append((False, text[pos:m.start()]))
+            parts.append((True, m.group(0)))
+            pos = m.end()
+        if pos < len(text):
+            parts.append((False, text[pos:]))
+        other = [t for latin, t in parts if not latin and t.strip()]
+        readings = iter(self.readers.phonemes(lang, other) if other else ())
+        out = []
+        for latin, t in parts:
+            if latin:
+                out.append(self.k.tokenizer.phonemize(t, "en-us"))
+            elif t.strip():
+                out.append(next(readings, ""))
+        joined = re.sub(r"\s+([,.!?;:”)])", r"\1", " ".join(p.strip() for p in out if p.strip()))
+        vocab = self.k.tokenizer.vocab
+        return "".join(c for c in joined if c in vocab)
+
     def synth(self, text, voice, speed):
         text = chat_tags(text)                  # no sound tags in Kokoro: drop them instead of reading them out
         if voice not in self.ids:
             voice = DEFAULT_VOICE
-        return self.k.create(text, voice=voice, speed=speed, lang=voice_lang(voice))
+        # RPTTS 0.9.1: a message translated into another of Kokoro's languages (finish_translation sets speech_lang)
+        speech = getattr(self, "speech_lang", None)
+        if (speech or KOKORO_LANGUAGES.get(voice[:1], "en")) in KOKORO_READERS:      # Japanese, Mandarin
+            phonemes = self.read(text, speech or KOKORO_LANGUAGES[voice[:1]])
+            audio, rate = self.k.create(phonemes, voice=voice, speed=speed, is_phonemes=True)
+        else:
+            lang = KOKORO_SPEECH.get(speech or "") or voice_lang(voice)
+            audio, rate = self.k.create(text, voice=voice, speed=speed, lang=lang)
+        if voice in KOKORO_GAIN:
+            audio = np.asarray(audio, dtype=np.float32) * KOKORO_GAIN[voice]
+        return audio, rate
 
 
 class EspeakRaw:
@@ -2286,8 +2799,10 @@ class WorkerEngine(Engine):
     streams = True
     stream_kind = "audio"
 
-    def __init__(self, entry, status, cancelled):
+    def __init__(self, entry, status, cancelled, voice=""):
         self.entry = entry
+        self.model_lang = model_language(entry, voice)   # RPTTS 0.9.1: Pocket TTS's Italian / Japanese model ("": main)
+        self.model_voice = voice if self.model_lang else ""   # (its warm-up prepares that voice)
         self.closed = False
         self.ratio = 2.0              # seconds of speech made per second (updated every message)
         self.live = None              # (arrival time, samples) of the message being made now: live_ratio
@@ -2303,28 +2818,39 @@ class WorkerEngine(Engine):
         self.start_buffer = float(entry.get("start_buffer", 0.15))
         self.rvc_start_buffer = float(entry.get("rvc_start_buffer", 0.2))
         self.worker = rtts_tts.TTSWorker(APP_DIR, entry["engine"], DATA_DIR / "tts-worker.log", job_fn=end_with_rtts)
-        problem = self.worker.setup_problem()
+        problem = worker_problem(entry, self.worker)
         if problem:
-            raise RuntimeError(tr(problem))
+            raise problem
         atexit.register(self.close)
         status(tr("Starting %s ...") % entry["name"])
         try:
-            self._load(cancelled)
+            self._load(cancelled, status)
         except BaseException:
             self.close()               # never leave a half-started worker behind
             raise
 
-    def _load(self, cancelled):
+    LOAD_STEPS = {"code": "Starting %s: loading the engine ...", "model": "Starting %s: loading the model ...",
+                  "warmup": "Starting %s: warming up ..."}
+
+    def _load(self, cancelled, status=None):
         e = self.entry
         opts = {k: str(MODEL_DIR / v) for k, v in (e.get("dirs") or {}).items()}
         opts.update(e.get("options") or {})
+        if self.model_lang:           # RPTTS 0.9.1 (English sends exactly what it always did)
+            opts.update(model_language=self.model_lang, voice=self.model_voice)
+        progress = None
+        if status is not None:        # RPTTS 0.9.1: the worker reports its load's steps (a long load looked stuck)
+            def progress(step):
+                if step in self.LOAD_STEPS:
+                    status(tr(self.LOAD_STEPS[step]) % e["name"])
         try:
             info = rtts_tts.load_engine(self.worker, e.get("variant", ""), MODEL_DIR / e["folder"],
-                                        e.get("device", "auto"), e.get("threads", 0), opts, cancelled=cancelled)
+                                        e.get("device", "auto"), e.get("threads", 0), opts, cancelled=cancelled,
+                                        progress=progress)
         except rtts_tts.TTSCancelled:
             raise DownloadCancelled()
         except rtts_tts.TTSError as err:
-            raise RuntimeError(str(err))
+            raise classify_engine_error(err, e) from err      # (the worker's own error stays in the error log)
         # the catalog's voices that the loaded model really has (Qwen3-TTS also offers languages RTTS doesn't list)
         have = {v[0] for v in info.get("voices") or [] if len(v) >= 3}
         listed = [v for v in e.get("voices") or [] if v[0] in have]
@@ -2524,14 +3050,14 @@ def build_engine(entry, voice, status, prog, cancelled, speed=None, before_load=
         status(tr("Loading eSpeak ..."))
         return ESpeakEngine()
     if kind == "kokoro":
-        paths = ensure_files(entry["files"], entry["name"], status, prog, cancelled, speed)
+        paths = fetch_files(entry["files"], entry["name"], status, prog, cancelled, speed)
         ready()
         status(tr("Loading voice engine (first start can take a few seconds)..."))
         return KokoroEngine(paths[1], paths[0])
     if kind == "piper":
         vid, label, files = next((v for v in entry["voices"] if v[0] == voice), entry["voices"][0])[:3]
-        paths = ensure_files(files, "%s (%s)" % (entry["name"], label.split(" (")[0]), status, prog, cancelled,
-                             speed)
+        paths = fetch_files(files, "%s (%s)" % (entry["name"], label.split(" (")[0]), status, prog, cancelled,
+                            speed)
         ready()
         status(tr("Loading %s ...") % entry["name"])
         try:
@@ -2545,18 +3071,18 @@ def build_engine(entry, voice, status, prog, cancelled, speed=None, before_load=
             raise RuntimeError(tr("The voice file looked damaged, so it was deleted. "
                                   "Pick the voice again to re-download it. (%s)") % e)
     if kind == "orpheus":
-        ensure_files(ORPHEUS_FILES, entry["name"], status, prog, cancelled, speed)
+        fetch_files(ORPHEUS_FILES, entry["name"], status, prog, cancelled, speed)
         ready()
         return OrpheusEngine(MODEL_DIR / ORPHEUS_MODEL.name, MODEL_DIR / SNAC_DECODER.name, MODEL_DIR / LLAMA_DIR,
                              status, cancelled)
     if kind == "worker":
-        # a missing environment is reported before anything is downloaded
-        problem = rtts_tts.TTSWorker(APP_DIR, entry["engine"], DATA_DIR / "tts-worker.log").setup_problem()
+        # what stops it (no NVIDIA card for a CUDA model, environment not set up ...) is said before any download
+        problem = worker_problem(entry, rtts_tts.TTSWorker(APP_DIR, entry["engine"], DATA_DIR / "tts-worker.log"))
         if problem:
-            raise RuntimeError(tr(problem))
-        ensure_files(entry["files"], entry["name"], status, prog, cancelled, speed)
+            raise problem
+        fetch_files(entry_files(entry, voice), entry["name"], status, prog, cancelled, speed)
         ready()
-        return WorkerEngine(entry, status, cancelled)
+        return WorkerEngine(entry, status, cancelled, voice)
     raise RuntimeError("Unknown model type: %s" % kind)
 
 
@@ -2999,6 +3525,7 @@ class App:
         self.ms_listener.start()
 
         root.protocol("WM_DELETE_WINDOW", self.on_close)
+        root.bind("<FocusIn>", self.show_pending_problem, add="+")      # RPTTS 0.9.1 (on_engine_failed)
         root.after(40, self.pump)
         root.after(250, self.tick)
         if self.needs_large_confirm(self.current_entry()):
@@ -3087,6 +3614,7 @@ class App:
         guide.pack(side="right")
         for label, action in (("Set up Roblox and VB-Cable", lambda: self.open_info("setup")),
                               ("Current voice engine", self.show_engine_details),
+                              ("Voice engines on this PC", self.open_engine_overview),
                               ("Tags and expressions", self.open_tags),
                               ("Translation", lambda: self.open_info("translation")),
                               ("Dictionary...", self.open_dictionary),
@@ -3145,8 +3673,16 @@ class App:
         for row, label, combo in ((2, "Voice engine", self.cb_model), (4, "Speaker", self.cb_voice)):
             ttk.Label(g1, text=tr(label), style="Bold.TLabel").grid(row=row, column=0, sticky="w")
             combo.grid(row=row+1, column=0, sticky="ew", pady=(4, 10))
-        ttk.Label(g1, textvariable=self.v_engine_hint, justify="left", style="Hint.TLabel",
-                  wraplength=self.wrap_px(312)).grid(row=6, column=0, sticky="w")
+        hint_box = ttk.Frame(g1)
+        hint_box.grid(row=6, column=0, sticky="w")
+        ttk.Label(hint_box, textvariable=self.v_engine_hint, justify="left", style="Hint.TLabel",
+                  wraplength=self.wrap_px(312)).grid(row=0, column=0, sticky="w")
+        # RPTTS 0.9.1: whether the picked model can run on this PC (only when it isn't simply ready)
+        self.v_pc_status = tk.StringVar()
+        self.lbl_pc_status = ttk.Label(hint_box, textvariable=self.v_pc_status, justify="left", style="Warn.TLabel",
+                                       wraplength=self.wrap_px(312))
+        self.lbl_pc_status.grid(row=1, column=0, sticky="w", pady=(2, 0))
+        self.lbl_pc_status.grid_remove()
         character_line = ttk.Frame(g1)
         character_line.grid(row=8, column=0, sticky="w", pady=(10, 0))
         ttk.Label(character_line, text=tr("Character:"), style="Bold.TLabel").pack(side="left")
@@ -3971,6 +4507,7 @@ class App:
 
     def show_progress_row(self, visible):
         """Show the progress bar row (only while downloading); hiding it lets the window shrink to fit."""
+        self.progress_shown = bool(visible)
         if visible:
             self.pf.grid()
         else:
@@ -4008,14 +4545,93 @@ class App:
         messagebox.showinfo(tr("Current voice engine"), self.current_entry()["name"] + "\n\n" + self.v_info.get(),
                             parent=self.root)
 
+    def open_engine_overview(self):
+        """RPTTS 0.9.1: Info & guides > Voice engines on this PC: every model, whether it runs here (ready, not set up
+        yet, slow without an NVIDIA card, not available), with a Set up button for an engine that isn't set up. So a
+        PC without an NVIDIA card finds the models that run on the processor at a glance."""
+        old = getattr(self, "overview_win", None)
+        if old is not None and old.winfo_exists():
+            old.destroy()
+        t = self.theme
+        parent = self.root
+        win = tk.Toplevel(parent)
+        self.overview_win = win
+        win.withdraw()
+        win.title(tr("%s - Voice engines on this PC") % APP_TITLE)
+        win.resizable(False, False)
+        win.transient(parent)
+        self.apply_icon(win)
+        win.configure(bg=t["face"])
+        f = ttk.Frame(win, padding=(18, 14, 18, 14))
+        f.grid(row=0, column=0, sticky="nsew")
+        gpu = best_gpu()
+        card = gpu["name"] or tr("No graphics card found")
+        if gpu["name"] and gpu["vram"]:
+            card += " \u00b7 " + tr("%d GB video memory") % max(1, round(gpu["vram"] / GIB))
+        ram = total_ram() / GIB
+        ttk.Label(f, text=tr("Voice engines on this PC"), style="Title.TLabel").grid(row=0, column=0, columnspan=4,
+                                                                                    sticky="w")
+        ttk.Label(f, text=card + ((" \u00b7 " + tr("%d GB RAM") % max(1, round(ram))) if ram else ""),
+                  style="Hint.TLabel").grid(row=1, column=0, columnspan=4, sticky="w", pady=(2, 10))
+        symbols = {"ok": "\u2714", "warn": "\u26a0", "bad": "\u2716"}
+        styles = {"ok": "Good", "warn": "Warn", "bad": "Bad"}
+        row = 2
+        last_kokoro = max(i for i, e in enumerate(CATALOG) if e["kind"] == "kokoro")
+        lines = [(e, e["name"]) + pc_status(e) for e in CATALOG]
+        # RPTTS 0.9.1: Kokoro's Japanese and Mandarin readers (their own setup), after the Kokoro models
+        reader = KokoroReaders.missing()
+        busy = SETUP_RUNNING.get("languages") is not None and SETUP_RUNNING["languages"].poll() is None
+        lines.insert(last_kokoro + 1, (dict(CATALOG[last_kokoro], engine="languages"),
+                                       tr("Kokoro: Japanese, Mandarin")) + (
+            ("warn", tr("Being set up right now.")) if busy else
+            ("warn", tr("Not set up on this PC yet (%s): Kokoro's Japanese and Mandarin voices need it.") %
+             SETUP_ENGINES["languages"][1]) if reader == "environment" else
+            ("bad", tr("Some of RPTTS's files are missing: run the RPTTS installer again.")) if reader else
+            ("ok", tr("Set up. Reads Kokoro's Japanese and Mandarin voices, on the processor."))))
+        for e, name, level, text in lines:  # one line per model, so the window fits small screens
+            ttk.Label(f, text=symbols[level], style="%sBold.TLabel" % styles[level]).grid(
+                row=row, column=0, sticky="nw", padx=(0, 6), pady=2)
+            ttk.Label(f, text=name, style="Bold.TLabel").grid(row=row, column=1, sticky="nw", padx=(0, 12),
+                                                               pady=2)
+            ttk.Label(f, text=text, style="Hint.TLabel", wraplength=340, justify="left").grid(
+                row=row, column=2, sticky="nw", pady=2)
+            engine = e.get("engine")
+            if level == "warn" and engine in SETUP_ENGINES and engine_setup_command(engine) and \
+                    not (engine == "languages" and busy) and \
+                    (KokoroReaders.make_worker() if engine == "languages" else
+                     rtts_tts.TTSWorker(APP_DIR, engine, DATA_DIR / "tts-worker.log")).missing() == "environment":
+                ttk.Button(f, text=tr("Set up"), command=lambda en=engine, ent=e: (
+                    self.run_engine_setup(en, ent), win.destroy())).grid(row=row, column=3, sticky="ne",
+                                                                         padx=(12, 0))
+            row += 1
+        ttk.Label(f, text=tr("Pick a model in the Voice engine list to use it. Models that run on the processor work "
+                             "on any PC; the others need a graphics card."), style="Hint.TLabel", wraplength=520,
+                  justify="left").grid(row=row, column=0, columnspan=4, sticky="w", pady=(10, 0))
+        close = ttk.Button(f, text=tr("Close"), command=win.destroy)
+        close.grid(row=row + 1, column=0, columnspan=4, sticky="e", pady=(12, 0))
+        win.protocol("WM_DELETE_WINDOW", win.destroy)
+        win.bind("<Escape>", lambda e: win.destroy())
+        win.update_idletasks()
+        x = parent.winfo_rootx() + (parent.winfo_width() - win.winfo_reqwidth()) // 2
+        y = parent.winfo_rooty() + max(0, (parent.winfo_height() - win.winfo_reqheight()) // 4)
+        win.geometry("+%d+%d" % (max(0, x), max(0, y)))
+        if self.v_top.get():
+            win.attributes("-topmost", True)
+        win.deiconify()
+        set_titlebar_dark(win, t["dark"])
+        win.lift()
+        close.focus_set()
+
     def update_info(self):
         """Keep technical details in the guide, with important memory warnings visible on Voice."""
         e = self.current_entry()
+        files = entry_files(e, self.voice_id())
         mb = entry_mb(e)
+        if model_language(e, self.voice_id()):      # RPTTS 0.9.1: that language's own download (Pocket TTS)
+            mb = int(round(sum(r.size for r in files) / 1e6))
         facts = [(size_text(mb) + (tr(" per voice") if e["kind"] == "piper" else "")) if mb else tr("built in")]
         if e.get("params"):
             facts.append(tr(e["params"]))
-        files = entry_files(e, self.voice_id())
         if files:
             facts.append(tr("downloaded") if files_ready(files) else tr("not downloaded yet"))
         weights = self.loaded_weights(e)
@@ -4029,6 +4645,13 @@ class App:
             "qwen3-1.7b-int8": "Supports tones and expressions with less graphics memory. Needs an NVIDIA card.",
         }.get(e["id"], e["note"])
         self.v_engine_hint.set(tr(hint) + ("\n" + weights if weights and "bf16" in weights else ""))
+        level, text = pc_status(e, self.kokoro_langs())
+        if level == "ok" or not text:
+            self.lbl_pc_status.grid_remove()
+        else:
+            self.v_pc_status.set(("\u2716 " if level == "bad" else "\u26a0 ") + text)
+            self.lbl_pc_status.configure(style="Bad.TLabel" if level == "bad" else "Warn.TLabel")
+            self.lbl_pc_status.grid()
         self.update_tone_state()
         self.on_translate_state(*self.tr_state)      # (session 8: whether this model speaks the Into language)
 
@@ -4093,10 +4716,15 @@ class App:
                          models[0])
             self.v_model.set(model_label(entry))
         self.chosen_entry = entry
-        if prefer_voice is None and "/" in self.voice_id():
-            # RTTS Custom: Qwen3-TTS voices are "<language>/<speaker>": keep the speaker (en/vivian -> ja/vivian)
-            prefer_voice = "%s/%s" % (lang, self.voice_id().split("/", 1)[1])
-        self.fill_voice_list(catalog_voices(entry, lang), prefer=prefer_voice)
+        pairs = catalog_voices(entry, lang)
+        if prefer_voice is None:
+            # RTTS Custom: keep the speaker. Qwen3-TTS voices are "<language>/<speaker>" (en/vivian -> ja/vivian);
+            # RPTTS 0.9.1: Pocket TTS's English voices have plain ids (alba -> it/alba -> alba)
+            cur = self.voice_id()
+            speaker = cur.split("/", 1)[1] if "/" in cur else cur
+            ids = {v for v, _label in pairs}
+            prefer_voice = next((c for c in ("%s/%s" % (lang, speaker), speaker) if c in ids), None)
+        self.fill_voice_list(pairs, prefer=prefer_voice)
         self.update_lang_note()
         return entry
 
@@ -4123,12 +4751,16 @@ class App:
         self.update_translation()
 
     def on_voice_change(self, _event=None):
-        piper = self.current_entry()["kind"] == "piper"   # each Piper voice is its own file
+        entry, voice = self.current_entry(), self.voice_id()
+        piper = entry["kind"] == "piper"   # each Piper voice is its own file
+        key = engine_key(entry, voice)
         if (not piper and not self.loading and self.engine is not None
-                and self.current_entry() is self.loaded_entry):
-            self.loaded_voice = self.voice_id()
+                and entry is self.loaded_entry and key == self.loaded_key):
+            self.loaded_voice = voice
         self.update_info()
-        if piper:
+        # RPTTS 0.9.1: a Pocket TTS voice in another language is another model (loaded the same way)
+        current = self.loading_key if self.loading else self.loaded_key
+        if piper or (current is not None and current[0] == key[0] and current != key):
             self.request_engine()
 
     # ---------------- RTTS Custom (session 7): speaking tone ----------------
@@ -4423,8 +5055,29 @@ class App:
         self.set_progress(0)
         self.set_speed("")
         self.show_progress_row(False)
-        self.set_status(tr("Loading %s ...") % entry["name"])
+        self.load_t0 = time.time()
+        self.load_text = tr("Loading %s ...") % entry["name"]
+        self.set_status(self.load_text)
+        self.root.after(1000, self.tick_load, gen)
         threading.Thread(target=self._load_engine, args=(entry, voice, gen), daemon=True).start()
+
+    def load_status(self, text, gen):
+        """A loading thread's status message; one from a load that has since been replaced is ignored (RPTTS 0.9.1: a
+        cancelled download kept showing its percentage under the next model's name)."""
+        if gen != self.load_gen:
+            return
+        self.load_text = text
+        self.set_status(text)
+
+    def tick_load(self, gen):
+        """RPTTS 0.9.1: how many seconds the load has taken, after its status message (a long first start looked
+        stuck). Not while a download shows its own progress."""
+        if gen != self.load_gen or not self.loading or self.closing:
+            return
+        secs = int(time.time() - self.load_t0)
+        if secs >= 3 and not getattr(self, "progress_shown", False) and self.load_text:
+            self.set_status("%s  %s" % (self.load_text, tr("(%d s)") % secs))
+        self.root.after(1000, self.tick_load, gen)
 
     def _load_engine(self, entry, voice, gen):
         with self.load_lock:
@@ -4435,7 +5088,7 @@ class App:
                 self.engine_ready.set()
                 self.post(self.on_engine_ready, gen)
                 return
-            status = lambda t: self.post(self.set_status, t)
+            status = lambda t: self.post(self.load_status, t, gen)
             prog = lambda p: self.post(self.download_progress, p, gen)
             spd = lambda t: self.post(self.set_speed, t, gen)
             cancelled = lambda: gen != self.load_gen or self.closing
@@ -4466,7 +5119,8 @@ class App:
                 rtts_diag.event("load_cancelled", model=entry["id"])
                 return
             except Exception as e:
-                rtts_diag.event("load_failed", model=entry["id"], error=error_text(e),
+                problem = classify_engine_error(e, entry)      # RPTTS 0.9.1: what the message says helps
+                rtts_diag.event("load_failed", model=entry["id"], error=error_text(e), kind=problem.kind,
                                 seconds=round(time.perf_counter() - t_load, 2))
                 log_error(traceback.format_exc())
                 if previous is not None and self.engine is None and not cancelled():
@@ -4483,7 +5137,7 @@ class App:
                         return
                     except Exception:
                         log_error(traceback.format_exc())
-                self.post(self.on_engine_failed, e, gen)
+                self.post(self.on_engine_failed, problem, gen, entry)
 
     def set_engine(self, eng, entry, voice):
         self.engine = eng
@@ -4559,9 +5213,16 @@ class App:
         got = [p for p in self.engine.voice_list() if voice_language(self.loaded_entry, p[0]) == lang]
         return got or catalog_voices(self.loaded_entry, lang)
 
-    def on_engine_failed(self, err, gen):
+    def on_engine_failed(self, problem, gen, entry=None):
+        """A load failed (problem: an EngineProblem). RPTTS 0.9.1: one sentence in the status bar, and a message that
+        says what helps (with Details, and a Set up button when that fixes it). It never shows over the game (it would
+        take the keyboard, and Enter would press its button): with the old model still loaded, only when RPTTS's
+        window has the keyboard; with no voice left, then or as soon as the player comes back to RPTTS."""
         if gen != self.load_gen:
             return
+        if not isinstance(problem, EngineProblem):
+            problem = classify_engine_error(problem, entry or self.current_entry())
+        entry = entry or self.current_entry()
         self.loading = False
         self.set_progress(0)
         self.set_speed("")
@@ -4573,17 +5234,183 @@ class App:
             self.v_model.set(model_label(self.loaded_entry))
             self.fill_voice_list(self.menu_voices(), prefer=self.loaded_voice)
             self.update_info()
-            self.set_status(tr("Couldn't load that model: %s") % err)
+            self.set_status(tr("Couldn't load that model: %s") % problem.summary)
+            if self.app_focused():
+                self.show_engine_problem(problem, entry, still_using=self.loaded_entry["name"])
             return
         self.cancel_speech()               # don't speak messages queued for the load that failed later on
-        self.set_status(tr("Voice engine failed to load: %s") % err)
-        files = entry_files(self.current_entry(), self.voice_id())
-        hint = ""
-        if files:
-            hint = ("\n\n" + tr("If it was a download problem, download these files in your browser and put them "
-                                "in:") + "\n%s\n\n%s" % (MODEL_DIR, "\n".join(r.url for r in files)))
-        messagebox.showerror(
-            APP_TITLE, tr("The voice engine couldn't start.\n\n%s%s\n\nDetails are in %s") % (err, hint, ERROR_LOG))
+        self.set_status(tr("Voice engine failed to load: %s") % problem.summary)
+        if self.app_focused():
+            self.show_engine_problem(problem, entry)
+        else:
+            self.pending_problem = (problem, entry, gen)
+
+    def show_pending_problem(self, event=None):
+        """RPTTS 0.9.1: the failure message of a load that failed while the player was in the game, once one of
+        RPTTS's windows has the keyboard; dropped if another load has started or a voice is loaded since."""
+        pending = getattr(self, "pending_problem", None)
+        if pending is None:
+            return
+        self.pending_problem = None
+        problem, entry, gen = pending
+        if gen == self.load_gen and self.engine is None and not self.loading and not self.closing:
+            self.root.after_idle(lambda: self.show_engine_problem(problem, entry))
+
+    def app_focused(self):
+        """RPTTS 0.9.1: one of RPTTS's windows has the keyboard (the player is looking at it, not playing)."""
+        try:
+            return self.root.focus_get() is not None
+        except (KeyError, tk.TclError):
+            return True                    # (a combobox's open list has it: Tk can't name that widget)
+
+    def show_engine_problem(self, problem, entry, still_using=None):
+        """RPTTS 0.9.1: why a voice engine couldn't start in one sentence, what helps, the technical part behind
+        Details, and a Set up button when setting the engine up (again) fixes it. Not modal: RPTTS stays usable."""
+        old = getattr(self, "problem_win", None)
+        if old is not None and old.winfo_exists():
+            old.destroy()
+        t = self.theme
+        parent = self.root
+        win = tk.Toplevel(parent)
+        self.problem_win = win
+        win.withdraw()
+        win.title(APP_TITLE)
+        win.resizable(False, False)
+        win.transient(parent)
+        self.apply_icon(win)
+        win.configure(bg=t["face"])
+        f = ttk.Frame(win, padding=(18, 14, 18, 14))
+        f.grid(row=0, column=0, sticky="nsew")
+        f.columnconfigure(0, weight=1)
+        ttk.Label(f, text=problem.summary, style="Bold.TLabel", wraplength=430, justify="left").grid(
+            row=0, column=0, sticky="w")
+        row = 1
+        for text in ([tr("RPTTS keeps using %s.") % still_using] if still_using else []) + [problem.action]:
+            if text:
+                ttk.Label(f, text=text, wraplength=430, justify="left").grid(row=row, column=0, sticky="w",
+                                                                              pady=(6, 0))
+                row += 1
+        box = ttk.Frame(f, style="Field.TFrame", padding=2)
+        box.columnconfigure(0, weight=1)
+        txt = tk.Text(box, height=7, width=58, wrap="word", font=ui_font(), relief="flat", borderwidth=0,
+                      highlightthickness=0, padx=6, pady=4, bg=t["field"], fg=t["text"],
+                      selectbackground=t["accent_dark"], selectforeground=on_color(t["accent_dark"]),
+                      inactiveselectbackground=t["accent_dark"])
+        sb = ttk.Scrollbar(box, orient="vertical", command=txt.yview)
+        txt.configure(yscrollcommand=sb.set)
+        txt.grid(row=0, column=0, sticky="nsew")
+        sb.grid(row=0, column=1, sticky="ns")
+        txt.insert("1.0", "\n\n".join(p for p in (problem.details, tr("Error log: %s") % ERROR_LOG) if p))
+        txt.configure(state="disabled")      # (still selectable, to copy into a bug report)
+        box_row = row
+        bf = ttk.Frame(f)
+        bf.grid(row=row + 1, column=0, sticky="e", pady=(12, 0))
+
+        def details():
+            if box.winfo_ismapped():
+                box.grid_remove()
+                det.configure(text=tr("Details"))
+            else:
+                box.grid(row=box_row, column=0, sticky="nsew", pady=(10, 0))
+                det.configure(text=tr("Hide details"))
+
+        first = None
+        if problem.setup and engine_setup_command(problem.setup):
+            first = ttk.Button(bf, text=tr("Set up %s") % SETUP_ENGINES[problem.setup][0],
+                               command=lambda: self.run_engine_setup(problem.setup, entry, win))
+            first.pack(side="left", padx=(0, 8))
+        det = ttk.Button(bf, text=tr("Details"), command=details)
+        det.pack(side="left")
+        ok = ttk.Button(bf, text=tr("OK"), command=win.destroy)
+        ok.pack(side="left", padx=(8, 0))
+        win.protocol("WM_DELETE_WINDOW", win.destroy)
+        win.bind("<Escape>", lambda e: win.destroy())
+        win.bind("<Return>", lambda e: e.widget.invoke() if isinstance(e.widget, ttk.Button) else None)
+        win.update_idletasks()
+        x = parent.winfo_rootx() + (parent.winfo_width() - win.winfo_reqwidth()) // 2
+        y = parent.winfo_rooty() + max(0, (parent.winfo_height() - win.winfo_reqheight()) // 3)
+        win.geometry("+%d+%d" % (max(0, x), max(0, y)))
+        if self.v_top.get():
+            win.attributes("-topmost", True)
+        win.deiconify()
+        set_titlebar_dark(win, t["dark"])
+        win.lift()
+        (first or ok).focus_set()
+
+    def run_engine_setup(self, engine, entry, win=None):
+        """RPTTS 0.9.1: the Set up button: setup_engines.ps1 for that engine in its own console window (what Start
+        menu > RPTTS > Set up voice engines runs). When it ends with the engine ready and RPTTS is still waiting for
+        that model, the model loads; otherwise the status bar says it is ready to pick (never a model switch)."""
+        cmd = engine_setup_command(engine)
+        if not cmd:
+            return
+        try:
+            proc = popen_outside_bundle(cmd, dict(os.environ), cwd=str(APP_DIR),
+                                        creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
+        except OSError as e:
+            log_error(traceback.format_exc())
+            messagebox.showerror(APP_TITLE, tr("Couldn't start the setup: %s") % e, parent=win or self.root)
+            return
+        if win is not None and win.winfo_exists():
+            win.destroy()
+        SETUP_RUNNING[engine] = proc
+        self.set_status(tr("Setting up %s in its own window ...") % SETUP_ENGINES[engine][0])
+        rtts_diag.event("engine_setup", engine=engine)
+
+        def wait():
+            code = proc.wait()
+            self.post(self.on_engine_setup_done, engine, entry, code, proc)
+
+        threading.Thread(target=wait, daemon=True).start()
+
+    def on_engine_setup_done(self, engine, entry, code, proc):
+        if SETUP_RUNNING.get(engine) is proc:
+            SETUP_RUNNING.pop(engine, None)
+        name = SETUP_ENGINES[engine][0]
+        ready = rtts_tts.TTSWorker(APP_DIR, engine, DATA_DIR / "tts-worker.log").missing() is None
+        rtts_diag.event("engine_setup_done", engine=engine, code=code, ready=ready)
+        if self.closing:
+            return
+        if code != 0 or not ready:
+            self.set_status(tr("%s wasn't set up: its setup window said why") % name)
+        elif engine == "languages":         # (RPTTS 0.9.1: Kokoro's readers: nothing to load, the line goes)
+            self.set_status(tr("%s is set up: Kokoro's Japanese and Mandarin voices are ready") % name)
+            self.update_info()
+        elif self.engine is None and not self.loading and self.current_entry()["id"] == entry["id"]:
+            self.set_status(tr("%s is set up - loading %s ...") % (name, entry["name"]))
+            self.request_engine()
+        else:
+            self.set_status(tr("%s is set up: pick %s in the model list to use it") % (name, entry["name"]))
+
+    # ---------------- RPTTS 0.9.1: Kokoro's Japanese and Mandarin readers (KokoroReaders) ----------------
+    def kokoro_langs(self):
+        """The languages Kokoro's readers will read for the picked voice and Voice > Into (translation on): a set of
+        KOKORO_READERS, empty for another model."""
+        e = self.current_entry()
+        if e["kind"] != "kokoro":
+            return set()
+        langs = {voice_language(e, self.voice_id())}
+        if hasattr(self, "v_translate") and self.v_translate.get():
+            langs.add(self.translation_target())
+        return langs & set(KOKORO_READERS)
+
+    def update_readers(self):
+        """Kokoro's readers for what is picked: started in the background when they are set up (so the first message
+        doesn't wait for them); if they aren't, the setup message once per run, and only while RPTTS's window has the
+        keyboard (never over the game: it would take the keyboard). Never waits."""
+        langs = self.kokoro_langs()
+        if not langs or self.closing:
+            return
+        if KokoroReaders.missing():
+            if not getattr(self, "readers_prompted", False) and self.app_focused():
+                problem = KokoroReaders.problem()
+                if problem is not None:
+                    self.readers_prompted = True
+                    self.show_engine_problem(problem, self.current_entry())
+            return
+        eng = getattr(self, "engine", None)
+        if isinstance(eng, KokoroEngine) and not self.loading:
+            eng.readers.prepare_soon(langs)
 
     # ---------------- character voice (RVC) ----------------
     @staticmethod
@@ -4940,7 +5767,7 @@ class App:
             entry = self.current_entry()
         except Exception:
             entry = {}
-        return {"app": APP_VERSION, "commit": git_commit(), "frozen": FROZEN, "forced": DIAG_FORCED,
+        return {"app": CURRENT_VERSION, "base": APP_VERSION, "commit": git_commit(), "frozen": FROZEN, "forced": DIAG_FORCED,
                 "model": entry.get("id"), "voice": self.voice_id() if entry else None,
                 "character": self.char_id() or None, "preset": self.perf_preset, "rvc_streaming": self.rvc_streaming,
                 "interrupt": bool(self.v_interrupt.get()), "speed": round(self.v_speed.get()),
@@ -5206,7 +6033,8 @@ class App:
 
     # ---------------- RTTS Custom (session 6): "Translate my speech" ----------------
     TR_NAMES = {"en": "English", "es": "Spanish", "fr": "French", "pt": "Portuguese", "de": "German", "hi": "Hindi",
-                "ru": "Russian", "ar": "Arabic", "zh": "Mandarin Chinese", "ja": "Japanese", "pl": "Polish"}
+                "ru": "Russian", "ar": "Arabic", "zh": "Mandarin Chinese", "ja": "Japanese", "pl": "Polish",
+                "it": "Italian"}
     TR_TARGET_NAMES = {"pl": "Polski"}          # (session 8) Into: names of languages that aren't a voice language
 
     def tr_target_choices(self):
@@ -5233,7 +6061,8 @@ class App:
 
     def on_tr_target_change(self, _event=None):
         self.update_translation()
-        self.on_translate_state(*self.tr_state)      # (the note names the language at once)
+        self.update_info()      # (RPTTS 0.9.1: Kokoro's readers line; it ends with on_translate_state: the note names
+        #                          the language at once)
 
     def translating(self):
         """The language to translate into when translation is on and has something to do for it, else None."""
@@ -5259,6 +6088,7 @@ class App:
 
     def on_translate_toggle(self):
         self.update_translation()
+        self.update_info()      # (RPTTS 0.9.1: Into Japanese / Mandarin may need Kokoro's readers)
 
     def offer_translation_model(self, mid):
         """The language's translation model isn't here yet: ask once, then download and prepare it."""
@@ -5294,6 +6124,7 @@ class App:
         self.tr_state = (state, detail)
         if not hasattr(self, "lbl_tr"):
             return
+        self.update_readers()                        # (RPTTS 0.9.1: Kokoro's Japanese / Mandarin, for voice and Into)
         lang = self.translation_target()
         name = self.TR_NAMES.get(lang, LANGUAGE_NAMES.get(lang, lang))
         m = rtts_translate.MODELS.get(detail) or {}
@@ -5305,7 +6136,7 @@ class App:
             text = tr("Translating English into %s on this PC (%s).") % (name, m.get("name", detail).split(" (")[0])
             # (session 8) Into a language the model has no voice for: it tries (Qwen3-TTS in its automatic mode)
             entry = self.current_entry()
-            if lang != self.language() and not speaks_language(entry, lang):
+            if lang != self.language() and not speaks_language(entry, lang, self.voice_id()):
                 text += " " + tr("%s doesn't officially speak %s: it will try (experimental pronunciation).") % (
                     entry["name"], name)
         elif state == "loading":
@@ -5462,6 +6293,12 @@ class App:
             "volume": min(1.0, max(0.0, round(self.v_volume.get()) / 100.0)),
             "devices": self.target_devices(),
             "gen": self.gen,
+            # RPTTS 0.9.1: the model this message is for, and when it was sent: if another model is loaded when its
+            # turn comes (the load it waited for was replaced, or failed and the old model came back), or it waited
+            # MAX_LOAD_WAIT_S for a load, it is skipped (beta feedback: a Test message waited through two cancelled
+            # loads and was spoken 145 s later by a third model)
+            "want": self.loading_key if self.loading else self.loaded_key,
+            "sent": time.time(),
             "rvc": self.character_job(),       # the character voice stage (None = off)
             "stream": self.rvc_streaming,      # ... converted while Orpheus makes it
             "preset": self.perf_preset,
@@ -5581,10 +6418,13 @@ class App:
                  "restarting RTTS."),
         ("head", "Languages"),
         ("text", "English to Japanese (日本語): FuguMT. English to Mandarin Chinese (中文, simplified characters): "
-                 "OPUS-MT. English to Polish (Polski): OPUS-MT. \"Into: Same as the voice\" translates into the "
-                 "language picked under Language, as before: English is spoken as typed, and the languages there "
-                 "that have no translator yet are spoken as typed (RTTS says so). Japanese is spoken natively by the "
-                 "Qwen3-TTS models; Mandarin by Qwen3-TTS, Piper (Huayan) or eSpeak; Polish by eSpeak only."),
+                 "OPUS-MT. English to Polish (Polski): OPUS-MT. English to Italian (Italiano): OPUS-MT. \"Into: Same "
+                 "as the voice\" translates into the language picked under Language, as before: English is spoken as "
+                 "typed, and the languages there that have no translator yet are spoken as typed (RTTS says so). "
+                 "Japanese is spoken natively by the Qwen3-TTS models, Pocket TTS and Kokoro; Mandarin by Qwen3-TTS, "
+                 "Kokoro, Piper (Huayan) or eSpeak; Italian by Qwen3-TTS, Pocket TTS, Kokoro, Piper (Serena) or "
+                 "eSpeak; Polish by eSpeak only. Kokoro's Japanese and Mandarin need a one-time setup (Info & guides "
+                 "> Voice engines on this PC)."),
         ("head", "Translation and language conditioning"),
         ("text", "Picking a language without translation only changes how the voice speaks: Qwen3-TTS reads your "
                  "English words with that language's accent and rhythm (language conditioning). With translation "
@@ -5600,7 +6440,8 @@ class App:
                  "wrong), and English-only voices can't read Japanese or Chinese characters (expect gibberish, "
                  "sometimes much longer than the message). Look for the note under Into."),
         ("head", "On your PC, offline"),
-        ("text", "Each language's model downloads once (Japanese 124 MB, Chinese 289 MB, Polish 289 MB) and is "
+        ("text", "Each language's model downloads once (Japanese 124 MB, Chinese 289 MB, Polish 289 MB, Italian "
+                 "267 MB) and is "
                  "prepared on this PC. "
                  "After that nothing goes over the internet: translation runs in a small helper process on the "
                  "processor (no graphics card memory), using about 110-130 MB of memory while translation is on and "
@@ -5682,7 +6523,7 @@ class App:
 
     # ---------------- RTTS Custom: the translation dictionary ----------------
     DICT_LANG_LABELS = [("all", "All translated languages"), ("ja", "Japanese"), ("zh", "Chinese"),
-                        ("pl", "Polish"), ("en", "English (as typed)")]
+                        ("pl", "Polish"), ("it", "Italian"), ("en", "English (as typed)")]
 
     def open_dictionary(self):
         """Protected words and custom replacements (rtts_translate.Dictionary): add, edit, remove, import, export.
@@ -5934,6 +6775,19 @@ class App:
             pass
         rtts_diag.event("cancel", dropped=dropped, playing=self._streams > 0)
 
+    def skip_job(self, job, why):
+        """RPTTS 0.9.1: a waiting message that isn't spoken after all ("model_changed" or "load_wait"): the reason goes
+        to its diagnostics record and, for a few seconds, the status bar."""
+        job["skipped"] = why
+        rtts_diag.event("skipped", why=why, waited_s=round(time.time() - job.get("sent", time.time()), 1))
+        self.post(self.note_skipped, why)
+
+    def note_skipped(self, why):
+        text = (tr("a message sent for the previous model was skipped") if why == "model_changed" else
+                tr("a message that waited too long for the model was skipped"))
+        self.status_note = (text, time.time() + 10, text)
+        self.set_status(self.v_status.get())
+
     def worker_loop(self):
         while not self.closing:
             try:
@@ -5967,7 +6821,8 @@ class App:
         finally:
             self.last_job_t = time.time()
             if not job.get("handed_over"):
-                finish_trace(trace, job, "dropped" if job["gen"] != self.gen else "ok")
+                finish_trace(trace, job, ("skipped_" + job["skipped"]) if job.get("skipped") else
+                             "dropped" if job["gen"] != self.gen else "ok")
 
     @property
     def speaking(self):
@@ -5989,10 +6844,14 @@ class App:
         while not self.engine_ready.wait(0.3):
             if self.closing or job["gen"] != self.gen:
                 return
+            if time.time() - job.get("sent", time.time()) > MAX_LOAD_WAIT_S:
+                return self.skip_job(job, "load_wait")
         trace.mark("engine_ready")
         engine = self.engine
         if engine is None:
             return
+        if job.get("want") is not None and self.loaded_key != job["want"]:
+            return self.skip_job(job, "model_changed")
         voice = job["voice"] if job["voice"] in engine.voice_ids else engine.default_voice
         rvc = job.get("rvc")
         # RTTS Custom (session 7): the speaking tone rides on the engine for this message (WorkerEngine sends it as the

@@ -24,20 +24,29 @@ from pathlib import Path
 
 from rtts_rvc import popen_outside_bundle, set_priority, set_priority_pid
 
-PROTOCOL = 1
+PROTOCOL = 2       # 2 (RPTTS 0.9.1): "progress" replies, "etype" in errors; tts_worker and translate_worker match
 START_TIMEOUT = 180            # the first start imports torch and CUDA, which can be slow on a cold disk
 LOAD_TIMEOUT = 600             # loading a model the first time after boot (several GB from disk)
 PIECE_TIMEOUT = 60             # one streamed piece of audio
 MAX_LOG_BYTES = 5 * 1000 * 1000
 
 # engine id -> (environment folder, what the setup script installs it as). "translate" is the translation worker
-# (rtts_translate.py, translate_worker/worker.py: same pipe protocol, no PyTorch)
+# (rtts_translate.py, translate_worker/worker.py: same pipe protocol, no PyTorch); "languages" (RPTTS 0.9.1) Kokoro's
+# Japanese and Mandarin readers (RTTS.KokoroReaders, g2p_worker/worker.py, set up by setup_languages.ps1)
 ENVIRONMENTS = {"chatterbox": ".venv-chatterbox", "pocket": ".venv-pocket", "qwen3": ".venv-qwen3tts",
-                "translate": ".venv-translate"}
+                "translate": ".venv-translate", "languages": ".venv-languages"}
+SETUP_SCRIPTS = {"languages": "setup_languages.ps1"}      # (the others: setup_engines.ps1 -Engine <id>)
 
 
 class TTSError(Exception):
-    """Something the user should see (engine not set up, model failed to load, worker stopped)."""
+    """Something the user should see (engine not set up, model failed to load, worker stopped). etype: the worker's
+    exception class ("FileNotFoundError", "OutOfMemoryError" ...) when it reported one, so RPTTS can say what kind of
+    problem it was (RTTS.classify_engine_error)."""
+
+    def __init__(self, text, etype=None, kind=None):
+        super().__init__(text)
+        self.etype = etype
+        self.kind = kind
 
 
 class TTSCancelled(Exception):
@@ -67,12 +76,31 @@ class TTSWorker:
         self.stream_rid = None              # RTTS Custom (session 7): the stream being made, and when anything of it
         self.stream_last = 0.0              # last arrived (the reader thread): stall_s() for Resource Protection
 
-    def setup_problem(self):
+    def missing(self):
+        """What this PC lacks to run the worker: "environment" (the engine was never set up), "worker" (RPTTS's own
+        files are incomplete) or None."""
         if not self.python_exe.is_file():
-            return ("This voice engine isn't installed yet: run 'set up PyTorch voices' from the Start menu (or "
-                    "setup_engines.ps1 -Engine %s in the RTTS Custom folder)." % self.engine)
+            return "environment"
         if not self.script.is_file():
-            return "tts_worker\\worker.py is missing."
+            return "worker"
+        return None
+
+    def setup_problem(self):
+        """Why the worker can't start here (a sentence for the error log and the self-test), or None. RTTS shows the
+        player its own message for each case (RTTS.worker_problem)."""
+        what = self.missing()
+        if what == "environment" and self.engine == "languages":
+            return ("Kokoro's Japanese and Mandarin reader isn't set up yet: use Start menu > RPTTS > Set up Japanese "
+                    "and Mandarin for Kokoro (from the source code: setup_languages.ps1).")
+        if what == "environment":
+            return ("This voice engine isn't set up yet: use Start menu > RPTTS > Set up voice engines (from the "
+                    "source code: setup_engines.ps1 -Engine %s)." % self.engine)
+        if what == "worker":
+            try:
+                name = self.script.relative_to(self.app_dir)
+            except ValueError:
+                name = self.script
+            return "RPTTS's files are incomplete (%s is missing): run the RPTTS installer again." % name
         return None
 
     def alive(self):
@@ -114,7 +142,7 @@ class TTSWorker:
             raise
         if self.info.get("protocol") != PROTOCOL:
             self.stop()
-            raise TTSError("The voice engine worker is a different version. Run setup_engines.ps1 again.")
+            raise TTSError("The voice engine helper is from another RPTTS version: run the RPTTS installer again.")
         self.pid = self.info.get("pid")
         return self.info
 
@@ -152,7 +180,7 @@ class TTSWorker:
             except (OSError, AttributeError) as e:
                 raise TTSError("The voice engine stopped (%s). Details are in %s" % (e, self.log_path))
 
-    def _wait(self, rid, timeout, cancelled=None):
+    def _wait(self, rid, timeout, cancelled=None, progress=None):
         deadline = time.time() + timeout
         while True:
             try:
@@ -173,20 +201,29 @@ class TTSWorker:
             reply, data = item
             if reply.get("id") != rid:
                 continue                           # a late reply to a request that timed out
+            if "progress" in reply and reply.get("more"):
+                if progress is not None:           # (RPTTS 0.9.1) a step of a long load: "model", "warmup" ...
+                    try:
+                        progress(reply["progress"])
+                    except Exception:
+                        pass
+                continue
             if not reply.get("ok"):
-                raise TTSError(reply.get("error") or "The voice engine reported an error.")
+                raise TTSError(reply.get("error") or "The voice engine reported an error.", reply.get("etype"),
+                               reply.get("kind"))
             return reply, data
 
-    def request(self, head, payload=b"", timeout=60, cancelled=None):
+    def request(self, head, payload=b"", timeout=60, cancelled=None, progress=None):
         """Send one request and wait for its reply. Returns (reply header, reply payload). With cancelled(), the
-        wait gives up (and stops the worker, raising TTSCancelled) once it returns True."""
+        wait gives up (and stops the worker, raising TTSCancelled) once it returns True. progress(step) is called for
+        the steps a long request reports on the way (a model load)."""
         with self.lock:
             if not self.alive():
                 raise TTSError("The voice engine isn't running.")
             self.next_id += 1
             rid = self.next_id
             self._send(dict(head, id=rid), payload)
-            return self._wait(rid, timeout, cancelled)
+            return self._wait(rid, timeout, cancelled, progress)
 
     def stream(self, head, cancelled=lambda: False, timeout=PIECE_TIMEOUT):
         """Send a stream request; yield (reply header, float32 audio bytes) for each piece as it arrives, then the
@@ -290,12 +327,13 @@ class TTSWorker:
 
 
 def load_engine(worker, variant, model_dir, device="auto", threads=0, options=None, timeout=LOAD_TIMEOUT,
-                cancelled=None):
-    """Start the worker (if needed) and load the model. Returns the load reply (voices, timings, memory)."""
+                cancelled=None, progress=None):
+    """Start the worker (if needed) and load the model. Returns the load reply (voices, timings, memory).
+    progress(step) hears the load's steps as the worker reports them ("device", "code", "model", "warmup")."""
     worker.start()
     if cancelled is not None and cancelled():
         worker.stop()
         raise TTSCancelled()
     return worker.request({"cmd": "load", "engine": worker.engine, "variant": variant, "model_dir": str(model_dir),
                            "device": device, "threads": threads, "options": options or {}}, timeout=timeout,
-                          cancelled=cancelled)[0]
+                          cancelled=cancelled, progress=progress)[0]

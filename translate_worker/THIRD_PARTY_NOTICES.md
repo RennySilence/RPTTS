@@ -26,6 +26,7 @@ redistributable licences). RTTS only ever uses `device="cpu"`.
 | English -> Japanese | FuguMT en-ja ([staka/fugumt-en-ja](https://huggingface.co/staka/fugumt-en-ja), commit `fbb91252110cf97d90291eb808629ab0b10f7928`) | **CC BY-SA 4.0** | Satoshi Takahashi ([s-taka/fugumt](https://github.com/s-taka/fugumt), [blog](https://staka.jp/wordpress/?p=413)) | `models\translate\fugumt-en-ja\` (int8 conversion, SentencePiece models, the original README) |
 | English -> Mandarin (simplified characters) | OPUS-MT / Tatoeba-MT eng-zho `opus-2021-02-23` ([release](https://object.pouta.csc.fi/Tatoeba-MT-models/eng-zho/opus-2021-02-23.zip), [README](https://github.com/Helsinki-NLP/Tatoeba-Challenge/blob/master/models/eng-zho/README.md)) | **CC BY 4.0** (the release's own LICENSE file) | Language Technology Research Group, University of Helsinki (Jörg Tiedemann et al.) | `models\translate\opus-mt-en-zh\` (int8 conversion, SentencePiece models, ORIGINAL-LICENSE, ORIGINAL-README.md) |
 | English -> Polish (session 8) | OPUS-MT / Tatoeba-MT eng-pol `opus-2021-02-19` ([release](https://object.pouta.csc.fi/Tatoeba-MT-models/eng-pol/opus-2021-02-19.zip), [README](https://github.com/Helsinki-NLP/Tatoeba-Challenge/blob/master/models/eng-pol/README.md)) | **CC BY 4.0** (the release's own LICENSE file) | Language Technology Research Group, University of Helsinki (Jörg Tiedemann et al.) | `models\translate\opus-mt-en-pl\` (int8 conversion, SentencePiece models, ORIGINAL-LICENSE, ORIGINAL-README.md) |
+| English -> Italian (RPTTS 0.9.1) | OPUS-MT / Tatoeba-MT eng-ita `opus+bt-2021-04-14` ([release](https://object.pouta.csc.fi/Tatoeba-MT-models/eng-ita/opus+bt-2021-04-14.zip), [README](https://github.com/Helsinki-NLP/Tatoeba-Challenge/blob/master/models/eng-ita/README.md)) | **CC BY 4.0** (the release's own LICENSE file) | Language Technology Research Group, University of Helsinki (Jörg Tiedemann et al.) | `models\translate\opus-mt-en-it\` (int8 conversion, SentencePiece models, ORIGINAL-LICENSE, ORIGINAL-README.md) |
 | (compared, not used) English -> Mandarin | OPUS-MT eng-zho `opusTCv20210807+bt_transformer-big_2022-05-14` | CC BY 4.0 | University of Helsinki | `models\translate\opus-mt-big-en-zh\` (only on the PC it was measured on) |
 
 Notes on the licences, from the sources themselves (2026-12-02):
@@ -35,7 +36,7 @@ Notes on the licences, from the sources themselves (2026-12-02):
   no responsibility for results of its use. The author asks for a link to the blog when citing. FuguMT was trained on
   corpora including JESC and JSNLI (CC BY-SA 4.0), KFTT (CC BY-SA 3.0), WikiMatrix (CC BY-SA) and Tatoeba (CC BY 2.0
   FR) (the author's acknowledgements).
-- **OPUS-MT** (Chinese and Polish): each release zip contains the full CC BY 4.0 licence text; Helsinki's OPUS-MT pages say the
+- **OPUS-MT** (Chinese, Polish and Italian): each release zip contains the full CC BY 4.0 licence text; Helsinki's OPUS-MT pages say the
   pre-trained models are CC BY 4.0. (The Hugging Face copy `Helsinki-NLP/opus-mt-en-zh` is tagged Apache-2.0; the
   Tatoeba Challenge *training data* is CC BY-NC-SA 4.0. RTTS uses the release zip and its own licence file.)
 

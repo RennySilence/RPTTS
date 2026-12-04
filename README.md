@@ -30,7 +30,7 @@ please support the original project too: star it, report bugs or contribute on G
 - [Install](#install), [VB-CABLE](#vb-cable-the-virtual-microphone), [Getting started](#getting-started)
 - [The voices](#the-voices), [Character voices](#character-voices-rvc), [Translate my speech](#translate-my-speech)
 - [Updating](#updating), [Uninstalling](#uninstalling), [Where RPTTS keeps things](#where-rptts-keeps-things)
-- [FAQ](#faq), [Known limitations](#known-limitations-beta), [Links and licences](#links-and-licences),
+- [Reporting a problem](#reporting-a-problem), [FAQ](#faq), [Known limitations](#known-limitations-beta), [Links and licences](#links-and-licences),
   [Build it yourself](#build-it-yourself), [Credits](#credits)
 
 ## What RPTTS adds to RTTS
@@ -44,10 +44,11 @@ adds, for roleplay:
 - **Six more voice engines:** Chatterbox Turbo, Chatterbox and Chatterbox Nano (expressive, with sound tags like
   `[laugh]` and `[sigh]`), Pocket TTS (runs on the processor) and Qwen3-TTS 0.6B and 1.7B (the most natural voices).
 - **Sound tags and lengths:** `[laugh]`, `[sigh]`, `[cough]` and more, also with lengths like `[laugh:long]`. The
-  Tags window lists what each voice engine understands.
+  Tags guide (**Info & guides > Tags and expressions**) lists what each voice engine understands; click a tag there to
+  try it.
 - **Speaking tones** for Qwen3-TTS 1.7B (Voice Options > Tone), such as soft-spoken, playful or serious.
-- **Translate my speech:** type in English and your listeners hear Japanese, Mandarin or Polish, translated on your
-  PC. A dictionary keeps names and words the way you want them.
+- **Translate my speech:** type in English and your listeners hear Japanese, Mandarin, Polish or Italian, translated
+  on your PC. A dictionary keeps names and words the way you want them.
 - **Resource Protection:** a small notice if the graphics card stays overloaded while you play, with a lighter voice
   to switch to. It never takes the keyboard from the game.
 - **Smoother speech:** voices speak while the rest of the sentence is still being made, and the next message is made
@@ -101,8 +102,8 @@ Only for the things in this table. Every download is pinned to one version and c
 | Update check | `api.github.com` | When RPTTS starts, if **Check for updates when RPTTS starts** is on (the default; you can turn it off in the installer or in Settings). GitHub sees your IP address and the RPTTS version, as with any website. |
 | Update download | `github.com` (release files) | Only after you agree to an update, or automatically if you turn on **Install updates automatically**. It only runs if its size and checksum match what GitHub lists. |
 | Voices | `huggingface.co`, `github.com` | The first time you pick a voice that isn't downloaded yet. |
-| Translation models | `huggingface.co` (Japanese), `object.pouta.csc.fi` (University of Helsinki: Mandarin, Polish) | The first time you turn on translation into that language. |
-| Voice engine setup | `github.com` (uv, Chatterbox's source code), `releases.astral.sh` (Python), `pypi.org` and `files.pythonhosted.org` (Python libraries), `download.pytorch.org` (PyTorch), `huggingface.co` (RVC base models) | During installation, for the parts you pick, or when you run a **Set up** shortcut. |
+| Translation models | `huggingface.co` (Japanese), `object.pouta.csc.fi` (University of Helsinki: Mandarin, Polish, Italian) | The first time you turn on translation into that language. |
+| Voice engine setup | `github.com` (uv, Chatterbox's source code), `releases.astral.sh` (Python), `pypi.org` and `files.pythonhosted.org` (Python libraries, also Kokoro's Japanese and Mandarin reader), `download.pytorch.org` (PyTorch), `huggingface.co` (RVC base models) | During installation, for the parts you pick, or when you run a **Set up** shortcut or button. |
 | VB-CABLE | `download.vb-audio.com` | Only if you choose to install it in the installer. |
 
 Nothing else. RPTTS doesn't contact the original RTTS project or any server of mine.
@@ -143,8 +144,8 @@ The installer:
 - adds nothing that runs when Windows starts, and changes nothing else on your PC. It writes a log to your Temp folder
   (`Setup Log <date>.txt`).
 
-To set up a part later without the installer, use the **Set up character voices** or **Set up voice engines**
-shortcut in the RPTTS Start menu folder.
+To set up a part later without the installer, use the **Set up character voices**, **Set up voice engines** or
+**Set up Japanese and Mandarin for Kokoro** shortcut in the RPTTS Start menu folder.
 
 ## VB-CABLE: the virtual microphone
 
@@ -181,7 +182,8 @@ Voice chat has to be turned on for your Roblox account.
 5. Type in chat: press `/`, type your message and press Enter. It shows in chat as normal, and RPTTS says it.
 
 **Tips:** test without Roblox in the box next to **Speak**. Pick a voice under **Voice engine** and **Speaker**;
-**Info & guides** has a setup guide, the Tags window and a translation guide. **Nobody can hear you?** Check the two
+**Info & guides** has the setup guide, **Tags and expressions** (the sound tags each voice engine understands), the
+translation guide and **Voice engines on this PC**. **Nobody can hear you?** Check the two
 devices above, that you're not muted, and that RPTTS says it is running.
 
 ## The voices
@@ -196,8 +198,8 @@ These come with RPTTS and need no extra setup.
 | Voice | What it is | Download |
 |---|---|---|
 | **eSpeak** | The classic robotic voice of [eSpeak NG](https://github.com/espeak-ng/espeak-ng). Instant, tiny, almost no processor time, many languages. Not AI. | none |
-| **Piper Low, Medium, High** | Light neural voices from [Piper](https://github.com/rhasspy/piper) ([voices](https://huggingface.co/rhasspy/piper-voices)): English (Lessac, Alba, Alan, Ryan), Spanish, French, Portuguese, German, Hindi, Russian, Arabic and Chinese voices. Fast on any PC. | 63-121 MB per voice |
-| **Kokoro Faster, Kokoro Best** | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an 82-million-parameter model by hexgrad, run through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx). Very natural, with dozens of voices (English, Spanish, French, Hindi, Portuguese). Runs on almost any PC. The default voice. | 92 MB (Faster) or 326 MB (Best), plus a 28 MB voice pack |
+| **Piper Low, Medium, High** | Light neural voices from [Piper](https://github.com/rhasspy/piper) ([voices](https://huggingface.co/rhasspy/piper-voices)): English (Lessac, Alba, Alan, Ryan), Spanish, French, Portuguese, German, Italian (Serena, new in 0.9.1), Hindi, Russian, Arabic and Chinese voices. Fast on any PC. | 63-121 MB per voice |
+| **Kokoro Faster, Kokoro Best** | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an 82-million-parameter model by hexgrad, run through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx). Very natural, with dozens of voices (English, Spanish, French, Hindi, Portuguese, and since 0.9.1 Italian, Japanese and Mandarin). Runs on almost any PC. The default voice. Its Japanese and Mandarin voices need a one-time setup of their reader ([misaki](https://github.com/hexgrad/misaki), about 300 MB, on the processor): RPTTS offers it when you pick one. | 92 MB (Faster) or 326 MB (Best), plus a 28 MB voice pack |
 | **⚡ Orpheus** | [Orpheus TTS](https://github.com/canopyai/Orpheus-TTS) by Canopy Labs, a 3-billion-parameter model ([Unsloth's GGUF version](https://huggingface.co/unsloth/orpheus-3b-0.1-ft-GGUF)) run by [llama.cpp](https://github.com/ggml-org/llama.cpp), with the [SNAC](https://github.com/hubertsiuzdak/snac) decoder ([ONNX version](https://huggingface.co/onnx-community/snac_24khz-ONNX)). The most realistic of the built-in voices, English only: Tara, Leah, Jess, Mia, Zoe, Leo, Dan, Zac. Needs a strong graphics card (NVIDIA, AMD or Intel). | 2.2 GB |
 
 ### Voice engines RPTTS adds
@@ -210,8 +212,8 @@ and character voices run best on an NVIDIA graphics card; Qwen3-TTS needs one.
 | **Chatterbox Turbo** | [Chatterbox](https://github.com/resemble-ai/chatterbox) by Resemble AI, its 350-million-parameter Turbo model. Very expressive, and it performs sound tags like `[laugh]`, `[sigh]`, `[whispering]` and `[angry]` itself. Fast enough for chat on a mid-range NVIDIA card. The one I use most. | 1.9 GB + 1.1 GB shared |
 | **Chatterbox Nano** | Chatterbox's 110-million-parameter model: lighter and quicker, with the same sound tags. | 0.9 GB + 1.1 GB shared |
 | **Chatterbox** | Resemble AI's original 500-million-parameter Chatterbox. Natural and steady, slower. Needs an NVIDIA card. | 3.2 GB |
-| **Pocket TTS** | [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) by Kyutai, a 100-million-parameter model made for the processor: no graphics card needed, and it speaks while the sentence is being made. English, 21 voices ([sources](https://huggingface.co/kyutai/tts-voices)): Alba, Anna, Azelma, Caro, Charles, Cosette, Eponine, Eve, Fantine, George, Jane, Javert, Jean, Marius, Mary, Michael, Paul, Vera, Bill, Peter, Stuart. | 350 MB |
-| **Qwen3-TTS 0.6B** | [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS) by Alibaba's Qwen team, run with [faster-qwen3-tts](https://github.com/andimarafioti/faster-qwen3-tts). Natural, speaks while it is made. Nine speakers (Ryan, Aiden, Vivian, Serena, Ono Anna, Sohee, Uncle Fu, Dylan, Eric), each in English, Spanish, French, Portuguese, German, Russian, Chinese and Japanese. | 2.5 GB |
+| **Pocket TTS** | [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) by Kyutai, a 100-million-parameter model made for the processor: no graphics card needed, and it speaks while the sentence is being made. English, 21 voices ([sources](https://huggingface.co/kyutai/tts-voices)): Alba, Anna, Azelma, Caro, Charles, Cosette, Eponine, Eve, Fantine, George, Jane, Javert, Jean, Marius, Mary, Michael, Paul, Vera, Bill, Peter, Stuart. Since 0.9.1 also Italian (Kyutai's Italian model: Giovanni and the English voices' speakers) and Japanese ([Pocket TTS Japanese](https://huggingface.co/takuma104/pocket-tts-ja-cc) by takuma104, a community model: ten synthetic voices), each downloaded when you pick one of its voices. | 350 MB English, 355 MB Italian, 226 MB Japanese |
+| **Qwen3-TTS 0.6B** | [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS) by Alibaba's Qwen team, run with [faster-qwen3-tts](https://github.com/andimarafioti/faster-qwen3-tts). Natural, speaks while it is made. Nine speakers (Ryan, Aiden, Vivian, Serena, Ono Anna, Sohee, Uncle Fu, Dylan, Eric), each in English, Spanish, French, Portuguese, German, Italian, Russian, Chinese and Japanese. | 2.5 GB |
 | **⚡ Qwen3-TTS 1.7B** | The larger Qwen3-TTS: the most natural voices in RPTTS, with speaking tones and style tags like `<laugh>`. 8 GB of video memory recommended when a game runs too. | 4.5 GB |
 | **⚡ Qwen3-TTS 1.7B int8** | Experimental: the same model with 8-bit weights, made when it loads. About 1 GB less video memory and faster. | (same files as 1.7B) |
 
@@ -234,28 +236,170 @@ people were used.
 
 | Your PC | Try |
 |---|---|
-| Any PC | Kokoro Best (natural), Pocket TTS (natural, on the processor), Piper or eSpeak (lightest) |
+| Any PC | Kokoro Best (natural), Pocket TTS (natural, on the processor), Piper or eSpeak (lightest). **Info & guides > Voice engines on this PC** shows which voices run on your PC. |
 | NVIDIA graphics card | Chatterbox Turbo (expressive, sound tags), Qwen3-TTS 1.7B or 1.7B int8 (most natural) |
 | Lower FPS in Roblox while it speaks | A lighter voice: Chatterbox Nano, Qwen3-TTS 0.6B, Kokoro or Pocket TTS. Resource Protection suggests one when the card is overloaded. |
 
 ## Character voices (RVC)
 
-The **Character voices** tab turns the speech of any voice engine into a character's voice with
-[RVC (Retrieval-based Voice Conversion)](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI).
-**RPTTS includes no character voices:** you import RVC voice models yourself (a `.pth` file, usually with an
-`.index` file), for example ones you trained or ones shared for this use. Only use voices you have the right to use,
-don't use anyone's voice to deceive people, and follow Roblox's rules.
+A character voice changes **who** you sound like. The voice engine speaks your message as usual, and then
+[RVC (Retrieval-based Voice Conversion)](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI) turns
+that speech into a character's voice, keeping your words, timing and expression:
 
-Imported files are checked before they are used: a `.pth` is a Python pickle, which could run code, so RPTTS reads
-it with a restricted loader that accepts only model data, then keeps a plain `.safetensors` copy in
-`models\rvc_voices`. Your original files are not changed. Character voices need the RVC base models (HuBERT and
-RMVPE from the [RVC project](https://huggingface.co/lj1995/VoiceConversionWebUI)), which the character voice setup
-downloads. An NVIDIA graphics card is recommended; on the processor they are slow.
+**What you type → voice engine (says the words) → character voice (changes the voice) → VB-CABLE → Roblox**
+
+**RPTTS includes no character voices:** you import RVC voice models yourself. Only use voices you have the right to
+use, don't use anyone's voice to deceive people, and follow Roblox's rules.
+
+### Voice engines and character voices: the difference
+
+| | Voice engine (text-to-speech, TTS) | Character voice (RVC) |
+|---|---|---|
+| Starts from | your text | the voice engine's speech (sound, not text) |
+| Decides | the words, pronunciation, rhythm, emotion and language | the sound of the voice: who it seems to be |
+| Needed? | always | no, it's optional |
+| Comes with RPTTS | yes: the voices in [The voices](#the-voices) | no: you import voice models (`.pth` and `.index` files) |
+
+How RVC does it, in short:
+
+1. **HuBERT**, a speech model, listens to the voice engine's speech and keeps *what* is said, without *who* said it.
+2. **RMVPE** follows the speech's pitch, the melody of the sentence. The **Pitch** slider moves it up or down.
+3. The character's **voice model** (`.pth`) says that content, with that melody, in the character's voice.
+4. The **index** (`.index`, optional) pulls the result towards the character's own recordings: accent and small
+   details of the voice. This lookup is the "retrieval" in the name. **Index strength** sets how much.
+
+HuBERT and RMVPE come from the [RVC project](https://huggingface.co/lj1995/VoiceConversionWebUI) and are downloaded
+by the character voice setup; only the voice model and its index are yours.
+
+### Why it's optional
+
+Every voice engine works on its own. A character voice adds a second step that needs:
+
+- its own setup: about 3 GB to download, 4.9 GB on disk (part of the **Recommended** installation, or later with
+  **Set up character voices** in the Start menu);
+- about 1 GB of video memory while it is on (measured: 964 MB on an NVIDIA card, on top of the voice engine);
+- a moment longer before each message starts (a few hundredths of a second on an NVIDIA card).
+
+Use it when you want one particular character's voice that no voice engine has. Choose **Off** under **Character**
+and RPTTS speaks with the voice engine alone, using nothing for RVC.
+
+### The files: .pth and .index
+
+- **`.pth`, the voice model** (needed): the character's voice, usually 50-110 MB. Use the small file that is made for
+  using the voice (in RVC's `weights` folder), not the much bigger training checkpoints named `G_*.pth` or `D_*.pth`.
+- **`.index`, the feature index** (optional, recommended): details from the character's training recordings that make
+  the result sound more like the character. It is usually named `added_..._v2.index` (not `trained_...index`). Without
+  it the voice still works.
+- **Which models work:** RVC v1 and v2 models at 32, 40 or 48 kHz with the usual HiFi-GAN vocoder. That is what the RVC
+  WebUI makes, and what [Applio](https://github.com/IAHispano/Applio) makes with its HiFi-GAN vocoder. Models made with
+  Applio's MRF HiFi-GAN or RefineGAN vocoders, and other kinds of voice model (so-vits-svc, Diff-SVC, ONNX exports),
+  don't load yet. RPTTS checks every file when you import it and tells you why if it can't use it.
+- **Safety:** a `.pth` is a Python pickle, which could run code, so RPTTS reads it with a restricted loader that accepts
+  only model data, then keeps a plain `.safetensors` copy in `models\rvc_voices`. Your original files are not changed.
+
+### Where to get voice models
+
+- **Make your own** (the voice is then yours to use): record yourself, or a friend or voice actor who agrees, and train
+  a model with [Applio](https://github.com/IAHispano/Applio) or the
+  [RVC WebUI](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI). Ten minutes or more of clean
+  speech (no music, echo or background noise) is a good start. Training needs a strong NVIDIA graphics card or a
+  cloud notebook.
+- **Shared models:** many people share RVC voice models, for example on
+  [Hugging Face](https://huggingface.co/models?search=rvc) and in voice model libraries and communities. Before you use
+  one, check whose voice it is and what its page allows. Many shared models copy real people (singers, streamers,
+  actors) or characters without permission: don't use those. A voice model is only a `.pth` and an `.index` file (often
+  in a `.zip`): never run an `.exe` or a script that comes with one.
+
+### Import a character voice, step by step
+
+1. **Set up character voices once.** The installer does this when **Character voices (RVC)** is ticked (it is part of
+   **Recommended**); otherwise use **Start menu > RPTTS > Set up character voices**. The **Character voices** tab says
+   so when they aren't set up.
+2. **Put the `.pth` and its `.index` in one folder.** If the voice came as a `.zip`, unzip it first.
+3. In RPTTS, open the **Character voices** tab and click **Import...**, then pick the `.pth`. RPTTS finds the `.index`
+   next to it; if there is none or it can't tell which one belongs to the model, it asks whether you want to pick it.
+4. **Type a name** for the list. RPTTS checks and imports the files (a few seconds), picks the voice under
+   **Character** and starts it (the first start takes a few seconds). The line under the controls then shows the model
+   (for example `RVC v2 · 40 kHz · with index`) and what it runs on.
+5. **Try it:** type a line in the box next to **Speak** (at the bottom of the main window) and press **Speak**. Your
+   listeners in Roblox hear the same.
+6. **Tune it** with **Pitch** and **Index strength** (below), and try a few voice engines and speakers on the **Voice**
+   tab: the one underneath matters (see [The base voice matters](#the-base-voice-matters)).
+7. **Save a profile:** click **Save...** next to **Profile** and type a name. A profile keeps the character voice, pitch,
+   index strength, speed, and the voice engine and speaker underneath, so switching characters later is one pick in
+   the **Profile** list. **Delete** removes a profile, not the voice.
+
+**Remove** deletes RPTTS's copy of the character voice picked under **Character** (your original files stay where
+they were). **Settings > Character voices > Open voices folder** shows the imported voices.
+
+### Pitch and index strength
+
+**Pitch** moves the voice up or down in semitones, from -24 to +24 (12 semitones is one octave). RVC keeps the melody
+of the voice engine's speech and shifts it by this amount before the character's voice says it, so set it to bring
+the voice engine's range to the character's:
+
+| Voice engine's speaker | Character | Try |
+|---|---|---|
+| Lower (male-sounding) | higher (female-sounding) | +8 to +12 |
+| Higher (female-sounding) | lower (male-sounding) | -8 to -12 |
+| About the same range | | 0, then small steps |
+
+A character voice only sounds right in roughly the range it was trained on: too high or too low and it squeaks,
+cracks or turns robotic. Change it a few steps at a time and listen.
+
+**Index strength** (0-100 %, 75 % to start) decides how much of the `.index` is used. Higher sounds more like the
+character's recordings; lower is clearer and closer to the voice engine. If words get slurred or metallic, lower it
+(50 % or less); if the voice doesn't sound enough like the character, raise it. Without an index it does nothing.
+
+### The base voice matters
+
+The voice engine's speech is what RVC changes, so the character keeps everything about it except the voice itself:
+the words, pronunciation, accent, rhythm, emotion, laughs and sighs. In practice:
+
+- **Pick a speaker close to the character:** a similar range (then Pitch can stay near 0) and a similar way of
+  speaking. A calm speaker makes a calm character; an expressive voice engine (Chatterbox Turbo, Qwen3-TTS) gives an
+  expressive one.
+- **Clear speech converts best.** A robotic voice (eSpeak) gives a robotic character; mumbled or very fast speech
+  gives mumbled results. Speed (Voice Options) slows it down.
+- **The character speaks the voice engine's language**, translated messages too, with the voice engine's accent.
+- **Save the pairing as a profile** once it sounds right.
+
+### Graphics card or processor
+
+Character voices run in a helper process that RPTTS starts and stops by itself. **Settings > Character voices** has:
+
+- **Run them on:** Automatic (the NVIDIA graphics card when it works, otherwise the processor), Graphics card (NVIDIA
+  CUDA) or Processor (slower).
+- **Speak while converting:** with Orpheus and the PyTorch voice engines, speech starts while the rest is still being
+  converted. It needs an NVIDIA card; without it each message is converted whole before it plays.
+- **Speed preset:** Automatic (recommended), Performance (starts soonest), Balanced, or Gaming (lightest on the game).
+
+On an NVIDIA card a character voice adds very little delay. On the processor it works, but each message is converted
+whole before it plays, which can add a few seconds to every message: fine for testing, slow for chat. With a game
+running, the voice engine, the character voice and the game share the graphics card: if Roblox lags, pick a lighter
+voice engine (Kokoro, Pocket TTS, Chatterbox Nano or Qwen3-TTS 1.7B int8) or the Gaming preset. Resource Protection
+(Settings > General) tells you when the card stays overloaded.
+
+### When a character voice doesn't work
+
+| What you see or hear | What to do |
+|---|---|
+| "Character voices aren't set up yet" | Run the installer again and tick **Character voices (RVC)**, or use **Start menu > RPTTS > Set up character voices**. What happened is in `setup-characters.log` in the RPTTS folder. |
+| "This is a training checkpoint" or "This file is ... MB" | You picked a training file (`G_*.pth`, `D_*.pth`). Use the small `.pth` from the model's `weights` folder. |
+| "...in PyTorch's old format" | Save the model again with a recent RVC WebUI or Applio, or export it again. |
+| "...uses the RefineGAN vocoder" (or another vocoder) | That model was made with a vocoder RPTTS doesn't support yet (only HiFi-GAN). |
+| "This isn't an RVC voice model" | The file is something else (often a so-vits-svc model or another program's file). |
+| Robotic, squeaky or cracking voice | Bring **Pitch** closer to the character's range, lower **Index strength**, try another speaker. A badly trained model can't be fixed with settings. |
+| Sounds too much like the voice engine | Raise **Index strength**; check that the line says `with index` (if not, remove the voice and import it again with its `.index`); pick a speaker closer to the character. |
+| Slurred or mumbled words | Lower **Index strength**, slow down **Speed**, or pick a clearer speaker. |
+| Messages start late | Use an NVIDIA card with **Speak while converting** on, and the Performance or Automatic preset. On the processor, a delay is expected. |
+| "Character voice failed. The last message used your regular speaker." | RPTTS restarts the helper by itself. If it keeps happening, **Settings > Character voices > Open worker log** shows what happened: [report it](#reporting-a-problem) with that log. |
+| "Character voice is still loading" | The voice is starting; the next message uses it. |
 
 ## Translate my speech
 
 Tick **Translate my speech**, pick a language under **Into**, and type in English: your listeners hear Japanese,
-Mandarin Chinese or Polish. Translation runs on your PC with [CTranslate2](https://github.com/OpenNMT/CTranslate2)
+Mandarin Chinese, Polish or Italian. Translation runs on your PC with [CTranslate2](https://github.com/OpenNMT/CTranslate2)
 and [SentencePiece](https://github.com/google/sentencepiece), only while the box is ticked. Each language's model
 downloads once (a few hundred MB) and is converted on your PC to a smaller, faster format.
 
@@ -264,6 +408,7 @@ downloads once (a few hundred MB) and is converted on your PC to a smaller, fast
 | Japanese | [FuguMT en-ja](https://huggingface.co/staka/fugumt-en-ja) by Satoshi Takahashi ([blog](https://staka.jp/wordpress/?p=413)) | CC BY-SA 4.0. The author publishes it for research purposes and gives no guarantee. |
 | Mandarin Chinese | [OPUS-MT eng-zho](https://github.com/Helsinki-NLP/Tatoeba-Challenge/blob/master/models/eng-zho/README.md) by the University of Helsinki | CC BY 4.0 |
 | Polish | [OPUS-MT eng-pol](https://github.com/Helsinki-NLP/Tatoeba-Challenge/blob/master/models/eng-pol/README.md) by the University of Helsinki | CC BY 4.0 |
+| Italian (0.9.1) | [OPUS-MT eng-ita](https://github.com/Helsinki-NLP/Tatoeba-Challenge/blob/master/models/eng-ita/README.md) by the University of Helsinki | CC BY 4.0 |
 
 Tags like `[laugh]` are never translated, and dictionary words keep their spelling. If a translation fails, RPTTS
 speaks your English and says so. Voices that don't officially speak the target language try anyway (experimental
@@ -310,7 +455,40 @@ Signs of a fake: it asks for your Roblox password, cookie or 2-step code, tells 
 money, or comes as anything other than `RPTTS-Setup-<version>.exe`. **RPTTS never does any of that.** If you find a
 fake, please [open an issue](https://github.com/RennySilence/RPTTS/issues).
 
+## Reporting a problem
+
+Report bugs on the [Issues](https://github.com/RennySilence/RPTTS/issues) page: what you did, what happened, your
+graphics card, and which voice engine and character voice you used. These files help, and sharing them is always
+your choice:
+
+| File | Where | What it is |
+|---|---|---|
+| Diagnostics | `%APPDATA%\RTTS-Custom\diagnostics\session-<date>-<time>.jsonl` | Timings and memory use, for slowdowns and lag (see below). |
+| Error log | `%APPDATA%\RTTS-Custom\error.log` | Errors RPTTS ran into. |
+| Setup logs | `setup-*.log` in the RPTTS folder | What happened while a voice engine or the character voices were set up. |
+| Character voice log | **Settings > Character voices > Open worker log** | What the character voice helper did. |
+
+**Diagnostics are off unless you turn them on:**
+
+1. Open **Settings > General** and tick **Record performance diagnostics** under **Diagnostics**.
+2. Use RPTTS as usual until the problem happens again. RPTTS saves how long each message took at each step and,
+   every 5 seconds, how busy the graphics card and memory are (a few milliseconds of processor time).
+3. Click **Open folder** in the same box: the newest `session-....jsonl` file is the session you just had.
+4. Untick the box when you're done. The files stay on your PC until you delete them.
+
+**Check before you share.** The files are plain text: open them with Notepad. Diagnostics never contain what you
+type, only each message's length and the names of tags like `[laugh]`. They do contain your graphics card and driver,
+memory figures, the settings that affect speed, and which voice engines and character voices you used. The error log
+and the setup logs can contain folder paths with your Windows user name. To share them, zip the files (right-click >
+**Compress to ZIP file**, or **Send to > Compressed (zipped) folder**) and drag the `.zip` into your issue. The
+**Make report** button next to **Open folder** only works when RPTTS runs from its source code.
+
 ## FAQ
+
+**The setup window showed `error: Failed to create Python minor version link directory` (os error 448).** That
+message is expected when the installer sets up a voice engine, and harmless. Windows' RedirectionGuard, a protection
+the installer turns on, doesn't let uv (the tool that downloads Python) follow a shortcut folder it has just made.
+Python is installed anyway and the setup carries on. Only a line starting with `[ERROR]` means a setup failed.
 
 **My antivirus flags it.** RPTTS reads what you type (only while it is started, and by default only while Roblox is
 the active window), which is also what keyloggers do, so some antivirus programs are suspicious of it. The full source
@@ -319,11 +497,18 @@ is here for anyone to check.
 **Roblox lags while RPTTS speaks.** Pick a lighter voice (see [Which voice should I pick?](#which-voice-should-i-pick)).
 Resource Protection (Settings > General) warns you when the graphics card stays overloaded and suggests one.
 
-**A voice engine says it isn't set up.** Run the installer again and tick it, or use the **Set up voice engines** or
-**Set up character voices** shortcut in the Start menu. Its log is `setup-*.log` in the RPTTS folder.
+**A voice engine says it isn't set up.** Click **Set up** in that message (RPTTS sets up that engine in its own
+window and loads it when it is done), run the installer again and tick it, or use the **Set up voice engines** or
+**Set up character voices** shortcut in the Start menu. Its log is `setup-*.log` in the RPTTS folder. If the message
+says the voice needs an NVIDIA graphics card, your PC doesn't have one: pick a voice that runs on the processor
+(Kokoro, Piper, Pocket TTS, eSpeak).
+
+**A message I sent while a voice was loading wasn't spoken.** If you pick another voice before the first one is
+ready, messages sent for the first one are skipped (the status bar says so), and so are messages that waited more
+than 2 minutes for a voice to load.
 
 **Something went wrong.** Most errors are saved in `%APPDATA%\RTTS-Custom\error.log`. If you report a bug, please
-include that file (check it first: it can contain file paths of your PC).
+include that file (check it first: it can contain file paths of your PC). See [Reporting a problem](#reporting-a-problem).
 
 **Can I keep the original RTTS?** Yes. RPTTS installs separately and never changes the original or its settings.
 
@@ -332,13 +517,17 @@ include that file (check it first: it can contain file paths of your PC).
 ## Known limitations (beta)
 
 - Windows 10 or 11, 64-bit only. The installer isn't code-signed, so Windows SmartScreen warns about it.
-- The best voices are large downloads and need an NVIDIA graphics card (Qwen3-TTS can't run without one).
+- The best voices are large downloads and need an NVIDIA graphics card (Qwen3-TTS can't run without one; Chatterbox
+  runs on the processor too, but slowly).
 - Chatterbox is no longer maintained upstream.
 - Polish (and other languages a voice doesn't officially speak) is experimental pronunciation.
+- Kokoro's Mandarin voices are its weakest (its author rates them lowest: little training data). Pocket TTS's
+  Japanese model is a community model: it misreads some words and can add a short sound at the end.
 - Chinese or Japanese typed with an input method (like Pinyin) can't be read; type in English with translation on, or
   paste with Ctrl+V.
-- Settings > Diagnostics > **Make report** only works when RPTTS runs from its source code. In the installed RPTTS,
-  click **Open folder** and attach the newest files to your bug report instead.
+- Settings > General > Diagnostics > **Make report** only works when RPTTS runs from its source code. In the
+  installed RPTTS, click **Open folder** and attach the newest files to your bug report instead
+  ([Reporting a problem](#reporting-a-problem)).
 
 ## Links and licences
 
@@ -351,7 +540,8 @@ models are downloaded from their original sources, not redistributed, except the
 | [Chatterbox](https://github.com/resemble-ai/chatterbox) ([Turbo](https://huggingface.co/ResembleAI/chatterbox-turbo), [standard](https://huggingface.co/ResembleAI/chatterbox), [Nano](https://huggingface.co/ResembleAI/chatterbox-nano)) | Chatterbox voices | MIT (code and models) |
 | [Perth](https://github.com/resemble-ai/Perth) | Chatterbox's watermark | MIT |
 | [CosyVoice](https://github.com/FunAudioLLM/CosyVoice) | Chatterbox's decoder is adapted from it; RPTTS's streaming follows CosyVoice 2 | Apache-2.0 |
-| [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) ([model](https://huggingface.co/kyutai/pocket-tts-without-voice-cloning), [voices](https://huggingface.co/kyutai/tts-voices)) | Pocket TTS | Code MIT; model CC BY 4.0; voices CC BY 4.0 or CC0, except Cosette and Jean: CC BY-NC 4.0 (non-commercial use only) |
+| [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) ([model](https://huggingface.co/kyutai/pocket-tts-without-voice-cloning), [voices](https://huggingface.co/kyutai/tts-voices)) | Pocket TTS, English and Italian | Code MIT; models CC BY 4.0; voices CC BY 4.0 or CC0, except Cosette and Jean: CC BY-NC 4.0 (non-commercial use only) |
+| [Pocket TTS Japanese](https://huggingface.co/takuma104/pocket-tts-ja-cc) by takuma104, based on Pocket TTS by Kyutai | Pocket TTS's Japanese voices | CC BY 4.0 (its voices were made with Irodori-TTS, MIT) |
 | [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS) ([0.6B](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice), [1.7B](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice), [1.7B Base](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base)) | Qwen3-TTS voices; the Base model's speaker encoder made the Heart, Turbo and Zoe profiles | Apache-2.0 |
 | [faster-qwen3-tts](https://github.com/andimarafioti/faster-qwen3-tts), [qwen-tts-hf](https://pypi.org/project/qwen-tts-hf/) | Running Qwen3-TTS | MIT; Apache-2.0 |
 | [RVC](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI), [rvc-python](https://github.com/daswer123/rvc-python) | Character voices (parts adapted in `rvc_worker`) | MIT |
@@ -359,8 +549,9 @@ models are downloaded from their original sources, not redistributed, except the
 | [PyTorch](https://pytorch.org) | Runs the voice engines and character voices | BSD-3-Clause |
 | [CTranslate2](https://github.com/OpenNMT/CTranslate2), [SentencePiece](https://github.com/google/sentencepiece) | Translate my speech | MIT; Apache-2.0 |
 | [FuguMT en-ja](https://huggingface.co/staka/fugumt-en-ja) | Japanese translation | CC BY-SA 4.0 |
-| [OPUS-MT / Tatoeba-MT](https://github.com/Helsinki-NLP/Tatoeba-Challenge) (eng-zho, eng-pol) | Mandarin and Polish translation | CC BY 4.0 |
+| [OPUS-MT / Tatoeba-MT](https://github.com/Helsinki-NLP/Tatoeba-Challenge) (eng-zho, eng-pol, eng-ita) | Mandarin, Polish and Italian translation | CC BY 4.0 |
 | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) | Kokoro voices | Apache-2.0; MIT |
+| [misaki](https://github.com/hexgrad/misaki) with [fugashi](https://github.com/polm/fugashi) (MeCab), [UniDic-lite](https://github.com/polm/unidic-lite), [jieba](https://github.com/fxsjy/jieba), [pypinyin](https://github.com/mozillazg/python-pinyin) and [cn2an](https://github.com/Ailln/cn2an) | Kokoro's Japanese and Mandarin reader (optional setup) | Apache-2.0; MIT and BSD-3-Clause (MeCab); MIT and BSD-3-Clause (UniDic); MIT; MIT; MIT |
 | [Piper](https://github.com/rhasspy/piper), [piper-voices](https://huggingface.co/rhasspy/piper-voices) | Piper voices | MIT; each voice's own licence (see its model card) |
 | [eSpeak NG](https://github.com/espeak-ng/espeak-ng) | eSpeak, and pronunciation for Kokoro | GPL-3.0 |
 | [Orpheus TTS](https://github.com/canopyai/Orpheus-TTS) ([GGUF](https://huggingface.co/unsloth/orpheus-3b-0.1-ft-GGUF)) | Orpheus voices; Orpheus's Zoe was also used for the Zoe profile | Code Apache-2.0; the model is built on Meta's Llama 3.2 (Llama 3.2 Community License): Built with Llama |
@@ -371,8 +562,8 @@ models are downloaded from their original sources, not redistributed, except the
 | [Space Mono](https://github.com/googlefonts/spacemono) | The app's font (ships with it, `FONT-LICENSE.txt`) | SIL Open Font License 1.1 |
 | [Inno Setup](https://jrsoftware.org/isinfo.php), [PyInstaller](https://pyinstaller.org) | The installer and the exe | Inno Setup licence; GPL-2.0 with an exception for built programs |
 
-The voice engine folders (`tts_worker`, `rvc_worker`, `translate_worker`) each have a `THIRD_PARTY_NOTICES.md` with
-the exact versions, commits and changes made.
+The voice engine folders (`tts_worker`, `rvc_worker`, `translate_worker`, `g2p_worker`) each have a
+`THIRD_PARTY_NOTICES.md` with the exact versions, commits and changes made.
 
 RPTTS.exe itself packs Python, Tcl/Tk, NumPy, ONNX Runtime, kokoro-onnx, sounddevice with PortAudio, pynput
 (LGPL-3.0), phonemizer and eSpeak NG (GPL-3.0) and a few small libraries.

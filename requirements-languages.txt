@@ -1,0 +1,16 @@
+# RPTTS 0.9.1: Kokoro's Japanese and Mandarin readers (.venv-languages, g2p_worker\): misaki, the grapheme-to-
+# phoneme library Kokoro's own pipeline uses, in the modes Kokoro v1.0's voices were made with (Japanese: cutlet with
+# MeCab / UniDic-lite; Mandarin: jieba + pypinyin). No PyTorch, no models: dictionaries only, on the processor.
+# misaki 0.9.4 needs Python < 3.13. Versions tested together on 2026-12-03 (Python 3.12, Windows 11, Ryzen 7 5700).
+misaki==0.9.4
+addict==2.4.0
+regex==2026.12.2
+jieba==0.42.1
+pypinyin==0.55.0
+cn2an==0.5.24
+proces==0.1.7
+ordered-set==4.1.0
+fugashi==1.5.2
+unidic-lite==1.0.8
+jaconv==0.5.0
+mojimoji==0.0.13

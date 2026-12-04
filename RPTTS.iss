@@ -11,7 +11,7 @@
 ;
 ; Test switch: /VBCABLETEST=1 downloads VB-CABLE, checks its SHA-256 and unpacks it, but doesn't start its installer.
 #ifndef AppVer
-  #define AppVer "0.9.0"
+  #define AppVer "0.9.1"
 #endif
 #ifndef ExeDir
   #define ExeDir "build\installer\RPTTS"
@@ -106,7 +106,9 @@ Name: "engines"; Description: "Extra voice engines"; Types: recommended full lig
 Name: "engines\chatterbox"; Description: "Chatterbox Turbo, Standard and Nano: expressive, with sound tags"; Types: recommended full; ExtraDiskSpaceRequired: 4600000000
 Name: "engines\pocket"; Description: "Pocket TTS: light English voices that run on the processor"; Types: recommended full light; ExtraDiskSpaceRequired: 700000000
 Name: "engines\qwen3"; Description: "Qwen3-TTS: the most natural voices and speaking tones (NVIDIA only)"; Types: full; ExtraDiskSpaceRequired: 4600000000
-Name: "translate"; Description: "Translate my speech: English to Japanese, Mandarin or Polish"; Types: recommended full light; ExtraDiskSpaceRequired: 150000000
+Name: "translate"; Description: "Translate my speech: English to Japanese, Mandarin, Polish or Italian"; Types: recommended full light; ExtraDiskSpaceRequired: 150000000
+; RPTTS 0.9.1: Kokoro's Japanese and Mandarin reader (setup_languages.ps1: misaki and its dictionaries, no PyTorch)
+Name: "kokorolang"; Description: "Japanese and Mandarin for Kokoro (its reader, on the processor)"; Types: recommended full light; ExtraDiskSpaceRequired: 450000000
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Shortcuts:"
@@ -138,13 +140,17 @@ Source: "tts_worker\THIRD_PARTY_NOTICES.md"; DestDir: "{app}\tts_worker"; Flags:
 Source: "tts_worker\kernels\rtts_w8a16.cp312-win_amd64.pyd"; DestDir: "{app}\tts_worker\kernels"; Flags: ignoreversion
 Source: "translate_worker\*.py"; DestDir: "{app}\translate_worker"; Flags: ignoreversion
 Source: "translate_worker\THIRD_PARTY_NOTICES.md"; DestDir: "{app}\translate_worker"; Flags: ignoreversion
+Source: "g2p_worker\*.py"; DestDir: "{app}\g2p_worker"; Flags: ignoreversion
+Source: "g2p_worker\THIRD_PARTY_NOTICES.md"; DestDir: "{app}\g2p_worker"; Flags: ignoreversion
 Source: "setup_rvc.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "setup_engines.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "setup_languages.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "requirements-rvc.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "requirements-chatterbox.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "requirements-pocket.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "requirements-qwen3tts.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "requirements-translate.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "requirements-languages.txt"; DestDir: "{app}"; Flags: ignoreversion
 ; The voices made for RPTTS (README: "Voices made for RPTTS"): sound-tag recordings, Chatterbox voices, Qwen3-TTS
 ; voices. Never imported character voices (models\rvc_voices) or downloaded models.
 Source: "models\vocal-fx\*"; DestDir: "{app}\models\vocal-fx"; Excludes: "*.log"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -163,6 +169,9 @@ Name: "{group}\Set up character voices"; Filename: "{sys}\WindowsPowerShell\v1.0
 Name: "{group}\Set up voice engines"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; \
   Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\setup_engines.ps1"" -Installed -Pause"; WorkingDir: "{app}"; IconFilename: "{app}\RPTTS.exe"; \
   Comment: "Sets up Chatterbox, Pocket TTS, Qwen3-TTS or translation; asks which"
+Name: "{group}\Set up Japanese and Mandarin for Kokoro"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; \
+  Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\setup_languages.ps1"" -Installed -Pause"; WorkingDir: "{app}"; IconFilename: "{app}\RPTTS.exe"; \
+  Comment: "Sets up the reader Kokoro needs for its Japanese and Mandarin voices; about 300 MB"
 Name: "{group}\Get VB-CABLE (virtual microphone)"; Filename: "https://vb-audio.com/Cable/"
 Name: "{group}\Uninstall RPTTS"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\RPTTS"; Filename: "{app}\RPTTS.exe"; Tasks: desktopicon
@@ -181,6 +190,7 @@ Type: filesandordirs; Name: "{app}\.venv-chatterbox"
 Type: filesandordirs; Name: "{app}\.venv-pocket"
 Type: filesandordirs; Name: "{app}\.venv-qwen3tts"
 Type: filesandordirs; Name: "{app}\.venv-translate"
+Type: filesandordirs; Name: "{app}\.venv-languages"
 Type: filesandordirs; Name: "{app}\python"
 Type: filesandordirs; Name: "{app}\tools"
 Type: filesandordirs; Name: "{app}\uv-cache"
@@ -192,6 +202,7 @@ Type: filesandordirs; Name: "{app}\tts_worker\__pycache__"
 Type: filesandordirs; Name: "{app}\tts_worker\engines\__pycache__"
 Type: filesandordirs; Name: "{app}\tts_worker\kernels\__pycache__"
 Type: filesandordirs; Name: "{app}\translate_worker\__pycache__"
+Type: filesandordirs; Name: "{app}\g2p_worker\__pycache__"
 
 [Code]
 const
@@ -417,6 +428,7 @@ begin
   else
     AddLine(Envs, EnvLine('engines\qwen3', 'Qwen3-TTS', '.venv-qwen3tts', 'Python, PyTorch and its libraries (about 3 GB)'), Space, NewLine);
   AddLine(Envs, EnvLine('translate', 'Translation', '.venv-translate', 'Python, CTranslate2 and SentencePiece (about 40 MB)'), Space, NewLine);
+  AddLine(Envs, EnvLine('kokorolang', 'Japanese and Mandarin for Kokoro', '.venv-languages', 'Python, misaki and its dictionaries (about 300 MB)'), Space, NewLine);
   D := '';
   if UvMissing then
     AddLine(D, 'uv {#UvVer} by Astral, which sets up the voice engines (github.com, about 20 MB)', Space, NewLine);
@@ -551,6 +563,8 @@ begin
     InstallVBCable;
   SetUpEnv('translate', 'translation', '.venv-translate', 'setup_engines.ps1', '-Engine translate',
     'setup_engines.ps1;requirements-translate.txt', 'about 40 MB', 'setup-engines-translate.log');
+  SetUpEnv('kokorolang', 'Japanese and Mandarin for Kokoro', '.venv-languages', 'setup_languages.ps1', '',
+    'setup_languages.ps1;requirements-languages.txt', 'about 300 MB', 'setup-languages.log');
   SetUpEnv('engines\pocket', 'Pocket TTS', '.venv-pocket', 'setup_engines.ps1', '-Engine pocket',
     'setup_engines.ps1;requirements-pocket.txt', 'about 300 MB', 'setup-engines-pocket.log');
   SetUpEnv('engines\chatterbox', 'Chatterbox', '.venv-chatterbox', 'setup_engines.ps1', '-Engine chatterbox',
