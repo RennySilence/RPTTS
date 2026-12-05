@@ -23,6 +23,8 @@ function Fail($text) { Write-Host "[ERROR] $text" -ForegroundColor Red; exit 1 }
 $py = "$root\.venv\Scripts\python.exe"
 if (-not (Test-Path $py)) { Fail "Run setup_rvc.ps1 first." }
 if (-not $OutDir -and (Get-Process -Name "RPTTS" -ErrorAction SilentlyContinue)) { Fail "Close RPTTS first." }
+& $py -I -c "import truststore"
+if ($LASTEXITCODE -ne 0) { Fail "Install requirements-app.txt into .venv before building RPTTS." }
 
 # The version shown in the exe's Properties: RPTTS_VERSION from RTTS.py (flags 0x2 = pre-release, while it's a beta)
 $src = Get-Content "$root\RTTS.py" -Raw

@@ -2,8 +2,8 @@
 
 Both come from the RVC project's own Hugging Face repo, pinned to one commit and checked by size and SHA-256, so
 the files can't change under RTTS. They are pickle files (.pt): setup_models.py opens them once with torch's
-restricted loader and saves the weights as .safetensors, which is what the worker loads from then on. This file
-only uses the standard library, so it also runs before torch is installed.
+restricted loader and saves the weights as .safetensors, which is what the worker loads from then on. Downloading
+uses the shared HTTPS helper and does not need torch.
 """
 
 import hashlib
@@ -48,10 +48,15 @@ def download(base, dest_dir, progress=None):
     dest = dest_dir / base.name
     if dest.is_file() and dest.stat().st_size == base.size and sha256_of(dest) == base.sha256:
         return dest
+    if __package__:
+        from . import rtts_https
+    else:
+        import rtts_https
+
     part = dest.with_name(dest.name + ".part")
     req = urllib.request.Request(base.url, headers={"User-Agent": USER_AGENT})
     try:
-        with urllib.request.urlopen(req, timeout=60) as resp, open(part, "wb") as out:
+        with rtts_https.urlopen(req, timeout=60) as resp, open(part, "wb") as out:
             done = 0
             while True:
                 chunk = resp.read(1 << 20)

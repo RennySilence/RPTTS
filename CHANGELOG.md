@@ -1,5 +1,11 @@
 # Changelog
 
+## RPTTS 0.9.1C (Beta)
+
+- **Fixed model downloads on Windows.** RPTTS now uses Windows' certificate validation for translation and voice
+  model downloads, including the Italian translation archive, and for app updates. Windows can retrieve missing
+  issuer certificates when needed. RPTTS still checks file sizes and SHA-256 hashes where provided before use.
+
 ## RPTTS 0.9.1B (Beta)
 
 - **Translate into Portuguese and Russian:** Translate my speech now does English to Brazilian Portuguese and to

@@ -64,11 +64,11 @@ APP_VERSION = "1.1.1"      # the original RTTS release this build is based on
 # New, RPTTS-Setup-<version>.exe, the release title). RPTTS_FILE_VERSION = numbers only (the exe's Properties, the
 # installer's AppVersion, which Setup compares with the installed one). RPTTS_RELEASE = the GitHub tag without "v",
 # what the updater compares (version_key). 0.9.1B: v0.9.1's updater reads only the tag's first three numbers, so
-# 0.9.1B is tagged v0.9.2-b (newer for v0.9.1) and version_key ranks "-b" below v0.9.2 (which then supersedes it).
+# 0.9.1B used v0.9.2-b. Its updater ranks all suffixes equally, so 0.9.1C uses the newer plain v0.9.2 tag.
 # For a plain release all three are the same "1.2.3".
-RPTTS_VERSION = "0.9.1B"
-RPTTS_FILE_VERSION = "0.9.1.1"
-RPTTS_RELEASE = "0.9.2-b"
+RPTTS_VERSION = "0.9.1C"
+RPTTS_FILE_VERSION = "0.9.1.2"
+RPTTS_RELEASE = "0.9.2"
 CURRENT_VERSION = RPTTS_VERSION if CUSTOM_BUILD else APP_VERSION
 USER_AGENT = ("RPTTS/" + RPTTS_VERSION) if CUSTOM_BUILD else ("RTTS/" + APP_VERSION)
 ORIGINAL_REPO_URL = "https://github.com/RobloxTTS/RTTS"     # the original project RPTTS is built on
@@ -117,6 +117,7 @@ import rtts_diag  # noqa: E402  (optional session diagnostics: per-message timin
 import rtts_translate  # noqa: E402  ("Translate my speech": the translation worker's app side, the dictionary)
 import rtts_guard  # noqa: E402  (Resource Protection: warns when the graphics card stays overloaded)
 import rtts_pitch  # noqa: E402  (RPTTS 0.9.2: Output pitch, applied after the voice and the character voice)
+from rvc_worker import rtts_https  # noqa: E402
 
 # Before the rename to RTTS this app kept its settings in a folder named after the old name.
 OLD_DATA_DIR = DATA_DIR.parent / "RobloxChatVoice"
@@ -1691,7 +1692,7 @@ def download_file(url, dest, expected_size, expected_sha, progress):
     part = Path(str(dest) + ".part")
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp, open(part, "wb") as out:
+        with rtts_https.urlopen(req, timeout=30) as resp, open(part, "wb") as out:
             announced = int(resp.headers.get("Content-Length") or 0)
             total = announced or expected_size or 0
             done = 0
@@ -1883,7 +1884,7 @@ def fetch_latest_release():
     req = urllib.request.Request(LATEST_RELEASE_API, headers={"User-Agent": USER_AGENT,
                                                               "Accept": "application/vnd.github+json"})
     try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with rtts_https.urlopen(req, timeout=10) as resp:
             data = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         if e.code == 404:                       # no release published yet

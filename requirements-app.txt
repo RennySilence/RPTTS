@@ -4,6 +4,7 @@ sounddevice==0.5.6
 pynput==1.8.2
 kokoro-onnx==0.6.1
 onnxruntime==1.32.0
+truststore==0.10.5; sys_platform == "win32"
 # What those bring along, at the versions packed into RPTTS.exe 0.9.0 (THIRD_PARTY_LICENSES.txt), so that an exe built
 # from source packs the same. build_exe.ps1 adds PyInstaller 6 (0.9.0 was built with 6.22.3).
 phonemizer==3.6.0

@@ -1,4 +1,4 @@
-RPTTS 0.9.1B: third-party software in RPTTS.exe
+RPTTS 0.9.1C: third-party software in RPTTS.exe
 ===============================================
 
 Written by installer/third_party_licenses.py when the installer is built.
@@ -17,7 +17,7 @@ phonemizer and eSpeak NG are under the GNU General Public License version 3 or l
 Lesser General Public License version 3. Because RPTTS.exe includes them, RPTTS.exe as a whole is distributed under
 the terms of the GPL version 3; RPTTS's own source code is MIT and can be used under the MIT licence on its own. The
 source code:
-- RPTTS 0.9.1B: https://github.com/RennySilence/RPTTS (tag v0.9.2-b)
+- RPTTS 0.9.1C: https://github.com/RennySilence/RPTTS (tag v0.9.2)
 - phonemizer 3.6.0: https://github.com/bootphon/phonemizer (this version: https://pypi.org/project/phonemizer/3.6.0/)
 - pynput 1.8.2: https://github.com/moses-palmer/pynput (this version: https://pypi.org/project/pynput/1.8.2/)
 - eSpeak NG 1.52.0 (espeak-ng.dll and espeak-ng-data): https://github.com/espeak-ng/espeak-ng (tag 1.52.0),
@@ -45,6 +45,7 @@ What RPTTS.exe contains
 - pynput 1.8.2: LGPL-3.0
 - six 1.17.0: MIT
 - sounddevice 0.5.6: MIT
+- truststore 0.10.5: MIT
 - typing_extensions 4.16.0: PSF-2.0
 - PortAudio (libportaudio64bit.dll, from sounddevice): MIT
 - eSpeak NG 1.52.0 (espeak-ng.dll and espeak-ng-data, from espeakng-loader): GPL-3.0-or-later
@@ -4671,6 +4672,37 @@ Licence: MIT
 [sounddevice-0.5.6.dist-info/licenses/LICENSE]
 
 Copyright (c) 2015-2025 Matthias Geier
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+
+====================================================================================================
+truststore 0.10.5
+https://github.com/sethmlarson/truststore
+Licence: MIT
+----------------------------------------------------------------------------------------------------
+
+[truststore-0.10.5.dist-info/licenses/LICENSE]
+
+The MIT License (MIT)
+
+Copyright (c) 2022 Seth Michael Larson
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
