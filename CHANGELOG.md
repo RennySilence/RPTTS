@@ -1,5 +1,23 @@
 # Changelog
 
+## RPTTS 0.9.1B (Beta)
+
+- **Translate into Portuguese and Russian:** Translate my speech now does English to Brazilian Portuguese and to
+  Russian (OPUS-MT by the University of Helsinki, CC BY 4.0, downloaded once when you pick the language, about 280 MB
+  each and about 80 MB after it is prepared on your PC), with the dictionary, like the other languages. Qwen3-TTS,
+  eSpeak and Piper speak both (Piper: Faber for Portuguese, Irina and Ruslan for Russian), and so do Kokoro's
+  Portuguese voices. Kokoro's other voices read Portuguese and Russian with eSpeak's pronunciation (experimental).
+- **Output pitch** (Voice Options): a 1–100 slider adjusts the finished voice up or down an octave in fractional
+  semitone steps. Double-click to return to 50 for the original pitch. It keeps the speaking speed and streaming,
+  with or without a character voice. Save Settings and character profiles keep your pitch.
+- Diagnostics files record each message's output pitch and the processor time it took.
+- **Qwen3-TTS 1.7B int8** now includes CUDA kernels for Turing GPUs such as the RTX 2060 (it used to fail to load
+  there). The Turing kernel is built and checked, but hasn't been tried on an RTX 2060 yet: if int8 doesn't work on
+  your card, use the standard Qwen3-TTS 1.7B. If a graphics card has no compatible kernel, RPTTS now says so and
+  points you to the standard 1.7B model.
+- The main header shows the RPTTS version below **BETA**. **Info & guides > What's New** shows the release history
+  offline, and opens to the current release once after an upgrade.
+
 ## RPTTS 0.9.1 (Beta)
 
 The first update after the public beta, from your feedback. Thank you to everyone who tested 0.9.0.

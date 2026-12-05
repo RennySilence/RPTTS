@@ -23,8 +23,11 @@ $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\I
     "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { Fail "Inno Setup 6.7 isn't installed. Install it with: winget install JRSoftware.InnoSetup" }
 
-$version = [regex]::Match((Get-Content "$root\RTTS.py" -Raw), '(?m)^RPTTS_VERSION\s*=\s*"([^"]+)"').Groups[1].Value
-if ($version -notmatch '^\d+\.\d+\.\d+$') { Fail "RPTTS_VERSION in RTTS.py should look like 1.2.3 (found '$version')." }
+$src = Get-Content "$root\RTTS.py" -Raw
+$version = [regex]::Match($src, '(?m)^RPTTS_VERSION\s*=\s*"([^"]+)"').Groups[1].Value
+$fileVersion = [regex]::Match($src, '(?m)^RPTTS_FILE_VERSION\s*=\s*"([^"]+)"').Groups[1].Value
+if ($version -notmatch '^\d+\.\d+\.\d+[A-Z]?$') { Fail "RPTTS_VERSION in RTTS.py should look like 1.2.3 or 1.2.3B (found '$version')." }
+if ($fileVersion -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') { Fail "RPTTS_FILE_VERSION in RTTS.py should look like 1.2.3 or 1.2.3.4 (found '$fileVersion')." }
 
 # what RPTTS.iss packs that isn't in git
 $kernel = "$root\tts_worker\kernels\rtts_w8a16.cp312-win_amd64.pyd"
@@ -60,7 +63,7 @@ if ($LASTEXITCODE -ne 0) { Fail "README.html couldn't be written (see above)." }
 & "$root\.venv\Scripts\python.exe" -I "$root\installer\third_party_licenses.py" $stage "$root\THIRD_PARTY_LICENSES.txt"
 if ($LASTEXITCODE -ne 0) { Fail "THIRD_PARTY_LICENSES.txt couldn't be written (see above)." }
 
-& $iscc "/DAppVer=$version" "/DExeDir=$stage" "$root\RPTTS.iss"
+& $iscc "/DAppVer=$fileVersion" "/DAppDisplay=$version" "/DExeDir=$stage" "$root\RPTTS.iss"
 if ($LASTEXITCODE -ne 0) { Fail "Inno Setup failed (see above)." }
 
 # The updater checks the SHA-256 GitHub lists for the uploaded file; this one is for the release notes / players
@@ -71,5 +74,6 @@ $hash = (Get-FileHash -Algorithm SHA256 $setup).Hash.ToLower()
 Write-Host ""
 Write-Host "Done: $setup" -ForegroundColor Green
 Write-Host "SHA-256: $hash"
-Write-Host "To release it: a GitHub release tagged v$version on RennySilence/RPTTS with this file attached."
+$release = [regex]::Match($src, '(?m)^RPTTS_RELEASE\s*=\s*"([^"]+)"').Groups[1].Value
+Write-Host "To release it: a GitHub release tagged v$release on RennySilence/RPTTS with this file attached."
 Write-Host "Don't mark it as a pre-release: RPTTS's update check only sees the latest full release."

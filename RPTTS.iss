@@ -10,8 +10,12 @@
 ; taking the keyboard), never starts new multi-GB downloads or VB-CABLE, and opens RPTTS again at the end.
 ;
 ; Test switch: /VBCABLETEST=1 downloads VB-CABLE, checks its SHA-256 and unpacks it, but doesn't start its installer.
+; AppVer = RPTTS_FILE_VERSION (numbers only: Setup compares it with the installed one), AppDisplay = RPTTS_VERSION
 #ifndef AppVer
-  #define AppVer "0.9.1"
+  #define AppVer "0.9.1.1"
+#endif
+#ifndef AppDisplay
+  #define AppDisplay "0.9.1B"
 #endif
 #ifndef ExeDir
   #define ExeDir "build\installer\RPTTS"
@@ -34,7 +38,7 @@
 AppId={{{#AppGuid}}
 AppName=RPTTS
 AppVersion={#AppVer}
-AppVerName=RPTTS {#AppVer} (Beta)
+AppVerName=RPTTS {#AppDisplay} (Beta)
 AppPublisher=RennySilence
 AppPublisherURL={#RepoUrl}
 AppSupportURL={#RepoUrl}/issues
@@ -43,7 +47,7 @@ AppComments=Roleplay Text-to-speech, a custom build of RTTS (Beta)
 AppCopyright=Copyright (c) 2026 RTTS contributors and RennySilence (MIT licence)
 VersionInfoVersion={#AppVer}
 VersionInfoProductName=RPTTS
-VersionInfoProductTextVersion={#AppVer} Beta
+VersionInfoProductTextVersion={#AppDisplay} Beta
 VersionInfoDescription=RPTTS Setup
 ; Installs just for the current user (no admin prompt). The folder has to stay writable: voices and the voice
 ; engines' environments are put next to RPTTS.exe.
@@ -59,7 +63,7 @@ LicenseFile=LICENSE
 ; the transparency page: who made RPTTS, what Setup does, what happens to your data
 InfoBeforeFile=installer\before-you-install.rtf
 OutputDir=installer_output
-OutputBaseFilename=RPTTS-Setup-{#AppVer}
+OutputBaseFilename=RPTTS-Setup-{#AppDisplay}
 SetupIconFile=rptts.ico
 UninstallDisplayIcon={app}\RPTTS.exe
 UninstallDisplayName=RPTTS (Beta)
@@ -106,7 +110,7 @@ Name: "engines"; Description: "Extra voice engines"; Types: recommended full lig
 Name: "engines\chatterbox"; Description: "Chatterbox Turbo, Standard and Nano: expressive, with sound tags"; Types: recommended full; ExtraDiskSpaceRequired: 4600000000
 Name: "engines\pocket"; Description: "Pocket TTS: light English voices that run on the processor"; Types: recommended full light; ExtraDiskSpaceRequired: 700000000
 Name: "engines\qwen3"; Description: "Qwen3-TTS: the most natural voices and speaking tones (NVIDIA only)"; Types: full; ExtraDiskSpaceRequired: 4600000000
-Name: "translate"; Description: "Translate my speech: English to Japanese, Mandarin, Polish or Italian"; Types: recommended full light; ExtraDiskSpaceRequired: 150000000
+Name: "translate"; Description: "Translate my speech: English to Japanese, Mandarin, Polish, Italian, Portuguese or Russian"; Types: recommended full light; ExtraDiskSpaceRequired: 150000000
 ; RPTTS 0.9.1: Kokoro's Japanese and Mandarin reader (setup_languages.ps1: misaki and its dictionaries, no PyTorch)
 Name: "kokorolang"; Description: "Japanese and Mandarin for Kokoro (its reader, on the processor)"; Types: recommended full light; ExtraDiskSpaceRequired: 450000000
 
@@ -124,6 +128,7 @@ Source: "{#ExeDir}\RPTTS.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ExeDir}\_internal\*"; DestDir: "{app}\_internal"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; README.html and the pictures it shows (make_installer.ps1 writes them with installer\readme_html.py)
 Source: "{#ExeDir}\README.html"; DestDir: "{app}"; Flags: ignoreversion
+Source: "CHANGELOG.md"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: QueueWhatsNew
 Source: "{#ExeDir}\docs\*"; DestDir: "{app}\docs"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "assets\fonts\OFL.txt"; DestDir: "{app}"; DestName: "FONT-LICENSE.txt"; Flags: ignoreversion
@@ -184,6 +189,7 @@ Filename: "{app}\RPTTS.exe"; Flags: nowait; Check: RelaunchAfterUpdate
 Filename: "https://vb-audio.com/Cable/"; Description: "Open the VB-CABLE page (Roblox hears RPTTS through it)"; Flags: shellexec nowait postinstall skipifsilent unchecked; Check: not VBCableInstalled
 
 [UninstallDelete]
+Type: files; Name: "{app}\whats_new_version.txt"
 ; made after setup, all downloadable again: the environments, their Python and uv, the RVC base models
 Type: filesandordirs; Name: "{app}\.venv-rvc"
 Type: filesandordirs; Name: "{app}\.venv-chatterbox"
@@ -215,6 +221,7 @@ var
   DownloadPage: TDownloadWizardPage;
   GpuNote: TNewStaticText;
   FirstInstall, HasNvidia, VBCableAtStart, VBCableDownloaded, VBCableNewlyInstalled, DeleteUserData: Boolean;
+  UpgradingVersion: Boolean;
   VBCableProblem, SetupProblems: String;
 
 function YesNo(B: Boolean): String;
@@ -297,9 +304,23 @@ begin
 end;
 
 function InitializeSetup: Boolean;
+var
+  PreviousVersion: String;
+  Previous, Next: Int64;
 begin
   FirstInstall := not RegKeyExists(HKCU, UninstallKey);
+  if RegQueryStringValue(HKCU, UninstallKey, 'DisplayVersion', PreviousVersion) and
+     StrToVersion(PreviousVersion, Previous) and StrToVersion('{#AppVer}', Next) then
+    UpgradingVersion := ComparePackedVersion(Previous, Next) < 0;
   Result := True;
+end;
+
+procedure QueueWhatsNew;
+begin
+  { Write during [Files], before either [Run] entry can launch RPTTS. }
+  if UpgradingVersion then
+    if not SaveStringToFile(ExpandConstant('{app}\whats_new_version.txt'), '{#AppDisplay}', False) then
+      Log('Could not queue What''s New for RPTTS.');
 end;
 
 procedure InitializeWizard;

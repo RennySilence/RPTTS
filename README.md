@@ -28,7 +28,8 @@ please support the original project too: star it, report bugs or contribute on G
 - [Transparency](#transparency): [built on RTTS](#built-on-rtts), [made with AI assistance](#made-with-ai-assistance),
   [your data](#your-data-no-data-collection), [when RPTTS uses the internet](#when-rptts-uses-the-internet)
 - [Install](#install), [VB-CABLE](#vb-cable-the-virtual-microphone), [Getting started](#getting-started)
-- [The voices](#the-voices), [Character voices](#character-voices-rvc), [Translate my speech](#translate-my-speech)
+- [The voices](#the-voices), [Character voices](#character-voices-rvc), [Translate my speech](#translate-my-speech),
+  [Output pitch](#output-pitch)
 - [Updating](#updating), [Uninstalling](#uninstalling), [Where RPTTS keeps things](#where-rptts-keeps-things)
 - [Reporting a problem](#reporting-a-problem), [FAQ](#faq), [Known limitations](#known-limitations-beta), [Links and licences](#links-and-licences),
   [Build it yourself](#build-it-yourself), [Credits](#credits)
@@ -47,8 +48,10 @@ adds, for roleplay:
   Tags guide (**Info & guides > Tags and expressions**) lists what each voice engine understands; click a tag there to
   try it.
 - **Speaking tones** for Qwen3-TTS 1.7B (Voice Options > Tone), such as soft-spoken, playful or serious.
-- **Translate my speech:** type in English and your listeners hear Japanese, Mandarin, Polish or Italian, translated
-  on your PC. A dictionary keeps names and words the way you want them.
+- **Translate my speech:** type in English and your listeners hear Japanese, Mandarin, Polish, Italian, Portuguese
+  or Russian, translated on your PC. A dictionary keeps names and words the way you want them.
+- **Output pitch** (Voice Options): raise or lower the finished voice, with any voice engine, with or without a
+  character voice.
 - **Resource Protection:** a small notice if the graphics card stays overloaded while you play, with a lighter voice
   to switch to. It never takes the keyboard from the game.
 - **Smoother speech:** voices speak while the rest of the sentence is still being made, and the next message is made
@@ -345,7 +348,8 @@ the voice engine's range to the character's:
 | About the same range | | 0, then small steps |
 
 A character voice only sounds right in roughly the range it was trained on: too high or too low and it squeaks,
-cracks or turns robotic. Change it a few steps at a time and listen.
+cracks or turns robotic. Change it a few steps at a time and listen. (This isn't the **Output pitch** in Voice
+Options, which moves the finished sound: see [Output pitch](#output-pitch).)
 
 **Index strength** (0-100 %, 75 % to start) decides how much of the `.index` is used. Higher sounds more like the
 character's recordings; lower is clearer and closer to the voice engine. If words get slurred or metallic, lower it
@@ -399,7 +403,7 @@ voice engine (Kokoro, Pocket TTS, Chatterbox Nano or Qwen3-TTS 1.7B int8) or the
 ## Translate my speech
 
 Tick **Translate my speech**, pick a language under **Into**, and type in English: your listeners hear Japanese,
-Mandarin Chinese, Polish or Italian. Translation runs on your PC with [CTranslate2](https://github.com/OpenNMT/CTranslate2)
+Mandarin Chinese, Polish, Italian, Portuguese (Brazilian) or Russian. Translation runs on your PC with [CTranslate2](https://github.com/OpenNMT/CTranslate2)
 and [SentencePiece](https://github.com/google/sentencepiece), only while the box is ticked. Each language's model
 downloads once (a few hundred MB) and is converted on your PC to a smaller, faster format.
 
@@ -409,10 +413,29 @@ downloads once (a few hundred MB) and is converted on your PC to a smaller, fast
 | Mandarin Chinese | [OPUS-MT eng-zho](https://github.com/Helsinki-NLP/Tatoeba-Challenge/blob/master/models/eng-zho/README.md) by the University of Helsinki | CC BY 4.0 |
 | Polish | [OPUS-MT eng-pol](https://github.com/Helsinki-NLP/Tatoeba-Challenge/blob/master/models/eng-pol/README.md) by the University of Helsinki | CC BY 4.0 |
 | Italian (0.9.1) | [OPUS-MT eng-ita](https://github.com/Helsinki-NLP/Tatoeba-Challenge/blob/master/models/eng-ita/README.md) by the University of Helsinki | CC BY 4.0 |
+| Portuguese (0.9.1B) | [OPUS-MT eng-por](https://github.com/Helsinki-NLP/Tatoeba-Challenge/blob/master/models/eng-por/README.md) by the University of Helsinki | CC BY 4.0 |
+| Russian (0.9.1B) | [OPUS-MT eng-rus](https://github.com/Helsinki-NLP/Tatoeba-Challenge/blob/master/models/eng-rus/README.md) by the University of Helsinki | CC BY 4.0 |
 
 Tags like `[laugh]` are never translated, and dictionary words keep their spelling. If a translation fails, RPTTS
 speaks your English and says so. Voices that don't officially speak the target language try anyway (experimental
 pronunciation). Translation is machine translation: it can be wrong.
+
+Portuguese is spoken by Qwen3-TTS, Kokoro (Dora, Alex, Santa), Piper (Faber) and eSpeak; Russian by Qwen3-TTS, Piper
+(Irina, Ruslan) and eSpeak. Kokoro's other voices read both with eSpeak's pronunciation (experimental). The
+English-only voice engines (Chatterbox, Pocket TTS, Orpheus, Piper's English voices) can't read Russian letters, so
+for Russian pick one of the voices above.
+
+## Output pitch
+
+**Voice Options > Output pitch** runs from 1 to 100, with **50** keeping the original pitch. The endpoints lower or
+raise the finished voice by one octave, with fractional semitone steps in between. It works with every voice
+engine and with or without a character voice, at the same speaking speed. Double-click to reset to 50.
+**Save Settings** and character profiles keep the pitch, including settings saved with the earlier slider.
+
+It isn't the same as a character voice's **Pitch**. That one changes the melody the character voice speaks with and
+keeps the character's own sound. Output pitch moves the whole sound, so a few steps up sound younger or smaller, a few
+steps down bigger or older, and large steps sound like an effect. It runs on the processor and uses about 1 % of one
+processor core while speaking; in tests the first sound came as quickly as without it.
 
 ## Updating
 
@@ -427,7 +450,8 @@ installing it. To update without being asked, turn on **Install updates automati
 - opens RPTTS again when it is done.
 
 You can also download a newer installer from [Releases](https://github.com/RennySilence/RPTTS/releases) and run it
-over your copy.
+over your copy. The main header shows your version under **BETA**. After an upgrade, RPTTS shows the current
+release notes once. You can close them and reopen the full offline history under **Info & guides > What's New**.
 
 ## Uninstalling
 
@@ -520,7 +544,9 @@ include that file (check it first: it can contain file paths of your PC). See [R
 - The best voices are large downloads and need an NVIDIA graphics card (Qwen3-TTS can't run without one; Chatterbox
   runs on the processor too, but slowly).
 - Chatterbox is no longer maintained upstream.
-- Polish (and other languages a voice doesn't officially speak) is experimental pronunciation.
+- Polish, Russian with Kokoro, and other languages a voice doesn't officially speak are experimental
+  pronunciation. Voice engines that only speak English can't read Russian letters.
+- Output pitch moves the whole sound, including what makes a voice sound like itself: large steps sound processed.
 - Kokoro's Mandarin voices are its weakest (its author rates them lowest: little training data). Pocket TTS's
   Japanese model is a community model: it misreads some words and can add a short sound at the end.
 - Chinese or Japanese typed with an input method (like Pinyin) can't be read; type in English with translation on, or
@@ -549,7 +575,7 @@ models are downloaded from their original sources, not redistributed, except the
 | [PyTorch](https://pytorch.org) | Runs the voice engines and character voices | BSD-3-Clause |
 | [CTranslate2](https://github.com/OpenNMT/CTranslate2), [SentencePiece](https://github.com/google/sentencepiece) | Translate my speech | MIT; Apache-2.0 |
 | [FuguMT en-ja](https://huggingface.co/staka/fugumt-en-ja) | Japanese translation | CC BY-SA 4.0 |
-| [OPUS-MT / Tatoeba-MT](https://github.com/Helsinki-NLP/Tatoeba-Challenge) (eng-zho, eng-pol, eng-ita) | Mandarin, Polish and Italian translation | CC BY 4.0 |
+| [OPUS-MT / Tatoeba-MT](https://github.com/Helsinki-NLP/Tatoeba-Challenge) (eng-zho, eng-pol, eng-ita, eng-por, eng-rus) | Mandarin, Polish, Italian, Portuguese and Russian translation | CC BY 4.0 |
 | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) | Kokoro voices | Apache-2.0; MIT |
 | [misaki](https://github.com/hexgrad/misaki) with [fugashi](https://github.com/polm/fugashi) (MeCab), [UniDic-lite](https://github.com/polm/unidic-lite), [jieba](https://github.com/fxsjy/jieba), [pypinyin](https://github.com/mozillazg/python-pinyin) and [cn2an](https://github.com/Ailln/cn2an) | Kokoro's Japanese and Mandarin reader (optional setup) | Apache-2.0; MIT and BSD-3-Clause (MeCab); MIT and BSD-3-Clause (UniDic); MIT; MIT; MIT |
 | [Piper](https://github.com/rhasspy/piper), [piper-voices](https://huggingface.co/rhasspy/piper-voices) | Piper voices | MIT; each voice's own licence (see its model card) |

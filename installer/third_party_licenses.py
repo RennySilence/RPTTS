@@ -188,6 +188,7 @@ def main():
     if not (exe_dir / "RPTTS.exe").is_file():
         fail("no RPTTS.exe in %s" % exe_dir)
     version = re.search(r'(?m)^RPTTS_VERSION\s*=\s*"([^"]+)"', (ROOT / "RTTS.py").read_text(encoding="utf-8"))[1]
+    release = re.search(r'(?m)^RPTTS_RELEASE\s*=\s*"([^"]+)"', (ROOT / "RTTS.py").read_text(encoding="utf-8"))[1]
 
     # sounddevice ships PortAudio for every platform; make_installer.ps1 keeps the one the exe loads
     pa = internal / "_sounddevice_data" / "portaudio-binaries"
@@ -257,7 +258,7 @@ def main():
         "GNU Lesser General Public License version 3. Because RPTTS.exe includes them, RPTTS.exe as a whole is "
         "distributed under the terms of the GPL version 3; RPTTS's own source code is MIT and can be used under the "
         "MIT licence on its own. The source code:", 116)
-    w.append("- RPTTS %s: %s (tag v%s)" % (version, REPO, version))
+    w.append("- RPTTS %s: %s (tag v%s)" % (version, REPO, release))
     for name in ("phonemizer", "pynput"):
         if name in by_name:
             w.append("- %s %s: %s" % (name, by_name[name]["version"], SOURCE[name].format(v=by_name[name]["version"])))

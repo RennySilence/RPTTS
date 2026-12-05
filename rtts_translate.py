@@ -99,6 +99,27 @@ MODELS = {
         licence="CC BY 4.0", author="Helsinki-NLP (University of Helsinki), OPUS-MT / Tatoeba-MT",
         home="https://github.com/Helsinki-NLP/Tatoeba-Challenge/tree/master/models/eng-ita",
         source_prefix="", styles=("zx", "xnum"), split="sentence", decode={"beam": 4}, disk_mb=86, ram_mb=130),
+    # RPTTS 0.9.2: Portuguese and Russian, the same family and recipe as Polish and Italian (a Marian
+    # "transformer-align", 6+6 layers, SentencePiece 32k, trained on OPUS + back-translations; the transformer-big
+    # releases are about three times the size and time). Portuguese is a two-target model (European "por",
+    # Brazilian "pob"): ">>pob<<" asks for Brazilian Portuguese, like every Portuguese voice here (eSpeak pt-br,
+    # Kokoro, Piper Faber, Qwen3-TTS). Published (their READMEs): Portuguese Tatoeba test BLEU 43.8 / chrF 0.651,
+    # tico19 eng-pob 48.2 / 0.725; Russian Tatoeba test BLEU 45.6 / chrF 0.652, newstest2019 27.1 / 0.540.
+    "opus-mt-en-pt": dict(
+        name="OPUS-MT (English to Portuguese)", src="en", tgt="pt", recipe="opus-mt", params="~77M",
+        files=[dict(name="translate/downloads/opus-mt-en-pt.zip", url=TATOEBA + "eng-por/opus+bt-2021-04-14.zip",
+                    size=280280629, sha="566ca26aa9e8a0d3a161511265a56915460b4589c5d4720c83a0b77de35e147b", unpack="translate/downloads/opus-mt-en-pt")],
+        licence="CC BY 4.0", author="Helsinki-NLP (University of Helsinki), OPUS-MT / Tatoeba-MT",
+        home="https://github.com/Helsinki-NLP/Tatoeba-Challenge/tree/master/models/eng-por",
+        source_prefix=">>pob<<", styles=("xnum", "zx"), split="sentence", decode={"beam": 4}, disk_mb=86,
+        ram_mb=130),
+    "opus-mt-en-ru": dict(
+        name="OPUS-MT (English to Russian)", src="en", tgt="ru", recipe="opus-mt", params="~77M",
+        files=[dict(name="translate/downloads/opus-mt-en-ru.zip", url=TATOEBA + "eng-rus/opus+bt-2021-04-14.zip",
+                    size=281027061, sha="12ef1f0f47df54b94892a9a3bf17ed822a10fcce9515f4769090c6feb492212f", unpack="translate/downloads/opus-mt-en-ru")],
+        licence="CC BY 4.0", author="Helsinki-NLP (University of Helsinki), OPUS-MT / Tatoeba-MT",
+        home="https://github.com/Helsinki-NLP/Tatoeba-Challenge/tree/master/models/eng-rus",
+        source_prefix="", styles=("xnum", "zx"), split="sentence", decode={"beam": 4}, disk_mb=86, ram_mb=130),
 }
 # styles: placeholder styles in the order tried (PLACEHOLDER_STYLES says why these); split: "sentence" ("short" = a short message whole: measured, it
 # dropped sentences now and then); decode: beam size and options for the worker (OPUS-MT zh: greedy had the best
@@ -108,7 +129,7 @@ MODELS = {
 # (source language, target language) -> model id. English -> English is passthrough (no model). The target is the
 # voice's language or Voice > Into (session 8: any of these, whatever the voice speaks; Polish has no voice of its own)
 PAIRS = {("en", "ja"): "fugumt-en-ja", ("en", "zh"): "opus-mt-en-zh", ("en", "pl"): "opus-mt-en-pl",
-         ("en", "it"): "opus-mt-en-it"}
+         ("en", "it"): "opus-mt-en-it", ("en", "pt"): "opus-mt-en-pt", ("en", "ru"): "opus-mt-en-ru"}
 SOURCE = "en"                               # what the player types (the only source language so far)
 
 
@@ -236,7 +257,7 @@ def restore(output, slots, style):
 # ----------------------------------------------------------------------------------------------- the dictionary
 DICT_FORMAT = "rtts-translation-dictionary"
 DICT_VERSION = 1
-DICT_LANGUAGES = ("all", "ja", "zh", "pl", "it", "en")   # "all" = every language that is translated (not English passthrough)
+DICT_LANGUAGES = ("all", "ja", "zh", "pl", "it", "pt", "ru", "en")   # "all" = every language that is translated (not English passthrough)
 MAX_ENTRIES = 2000
 MAX_TERM = 80
 MAX_REPLACEMENT = 200
@@ -419,6 +440,9 @@ def apply_passthrough(text, entries):
 FOREIGN_SCRIPT = re.compile("[Ͱ-ϿЀ-ԯ֐-׿؀-ۿ฀-๿ᄀ-ᇿ"
                             "가-힯]")
 CJK = re.compile("[぀-ヿ㐀-䶿一-鿿가-힯ｦ-ﾟ]")  # (in a Latin-script target)
+# (RPTTS 0.9.2) a target written in Cyrillic letters (Russian): every script FOREIGN_SCRIPT lists but Cyrillic
+CYRILLIC = {"ru"}
+NOT_CYRILLIC = re.compile("[Ͱ-Ͽ֐-׿؀-ۿ฀-๿ᄀ-ᇿ가-힯]")
 LOOP = re.compile(r"(.{2,8}?)\1{2,}|(.)\2{4,}")
 LOOP_WORDS = re.compile(r"(.{6,24}?)\1{2,}")            # (a Latin-script target: words are longer than CJK units)
 RETRY = {"beam": 1, "repetition_penalty": 1.3, "no_repeat_ngram_size": 3}
@@ -481,20 +505,23 @@ def suspect(out, src, lang=None):
     src_core = re.sub(r"[\W_]+", "", src.lower())
     if not core:
         return "empty" if src_core else None
-    if FOREIGN_SCRIPT.search(out):
+    if (NOT_CYRILLIC if lang in CYRILLIC else FOREIGN_SCRIPT).search(out):
         return "script"
     if LOOP.search(core) and not LOOP.search(src_core):
         return "loop"
     if len(core) > 3 * len(src_core) + 10:
         return "long"
     latin = len(re.findall(r"[A-Za-z]", core))
-    if lang in NO_SPACE and latin >= 6 and latin > 0.5 * len(core):      # (a Latin-script language: not a sign)
+    # mostly Latin letters in a language with its own script: English left as it was (in a Latin-script language that
+    # is no sign)
+    if (lang in NO_SPACE or lang in CYRILLIC) and latin >= 6 and latin > 0.5 * len(core):
         return "untranslated"
     # a dropped clause or sentence (measured: "All units, hold your positions until further notice." -> "各分队待命";
     # Japanese / Chinese take about 0.3-0.7 characters per English letter)
     if lang in NO_SPACE and len(src_core) >= 20 and len(core) < 0.2 * len(src_core):
         return "short"
-    if lang not in (None, SOURCE) and lang not in NO_SPACE:     # (session 8) a Latin-script target (Polish, Italian)
+    # (session 8) a language written with spaces: Latin script (Polish, Italian, Portuguese) or Cyrillic (Russian)
+    if lang not in (None, SOURCE) and lang not in NO_SPACE:
         if CJK.search(out):
             return "script"
         if LOOP_WORDS.search(core) and not LOOP_WORDS.search(src_core):   # "Wycofać się! Wycofać się! Wycofać się!"
@@ -503,7 +530,8 @@ def suspect(out, src, lang=None):
         # "Okay okay okay")
         if core.lower() == src_core and len({w.lower() for w in re.findall(r"[A-Za-z']+", src)}) >= 3:
             return "untranslated"
-        # a dropped clause or sentence (Polish takes about 0.9-1.3 letters per English letter, Italian 1.0-1.3)
+        # a dropped clause or sentence (Polish takes about 0.9-1.3 letters per English letter, Italian 1.0-1.3;
+        # RPTTS 0.9.2, translate_eval.py: Portuguese median 1.10, Russian 1.02, lines of 30+ letters >= 0.73)
         if len(src_core) >= 30 and len(core) < 0.4 * len(src_core):
             return "short"
     return None

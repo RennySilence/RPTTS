@@ -25,9 +25,12 @@ if (-not (Test-Path $py)) { Fail "Run setup_rvc.ps1 first." }
 if (-not $OutDir -and (Get-Process -Name "RPTTS" -ErrorAction SilentlyContinue)) { Fail "Close RPTTS first." }
 
 # The version shown in the exe's Properties: RPTTS_VERSION from RTTS.py (flags 0x2 = pre-release, while it's a beta)
-$version = [regex]::Match((Get-Content "$root\RTTS.py" -Raw), '(?m)^RPTTS_VERSION\s*=\s*"([^"]+)"').Groups[1].Value
-if ($version -notmatch '^\d+\.\d+\.\d+$') { Fail "RPTTS_VERSION in RTTS.py should look like 1.2.3 (found '$version')." }
-$nums = (@($version.Split(".")) + "0") -join ", "
+$src = Get-Content "$root\RTTS.py" -Raw
+$version = [regex]::Match($src, '(?m)^RPTTS_VERSION\s*=\s*"([^"]+)"').Groups[1].Value
+$fileVersion = [regex]::Match($src, '(?m)^RPTTS_FILE_VERSION\s*=\s*"([^"]+)"').Groups[1].Value
+if ($version -notmatch '^\d+\.\d+\.\d+[A-Z]?$') { Fail "RPTTS_VERSION in RTTS.py should look like 1.2.3 or 1.2.3B (found '$version')." }
+if ($fileVersion -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') { Fail "RPTTS_FILE_VERSION in RTTS.py should look like 1.2.3 or 1.2.3.4 (found '$fileVersion')." }
+$nums = (@($fileVersion.Split(".")) + "0", "0")[0..3] -join ", "
 $versionFile = "$root\build\rptts-version.txt"
 New-Item -ItemType Directory -Force "$root\build" | Out-Null
 $versionInfo = @"

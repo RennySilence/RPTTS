@@ -60,9 +60,15 @@ CUSTOM_BUILD = True
 APP_TITLE = "RPTTS" if CUSTOM_BUILD else "RTTS"
 APP_DESCRIPTION = "Roleplay Text-to-speech"
 APP_VERSION = "1.1.1"      # the original RTTS release this build is based on
-# RPTTS's own version: RPTTS.iss reads it (AppVersion, RPTTS-Setup-<version>.exe), and a GitHub release tagged
-# v<version> with that installer attached is what the updater offers. Bump it for every release.
-RPTTS_VERSION = "0.9.1"
+# RPTTS's own version, bump all three for every release. RPTTS_VERSION is the one people see (header, About, What's
+# New, RPTTS-Setup-<version>.exe, the release title). RPTTS_FILE_VERSION = numbers only (the exe's Properties, the
+# installer's AppVersion, which Setup compares with the installed one). RPTTS_RELEASE = the GitHub tag without "v",
+# what the updater compares (version_key). 0.9.1B: v0.9.1's updater reads only the tag's first three numbers, so
+# 0.9.1B is tagged v0.9.2-b (newer for v0.9.1) and version_key ranks "-b" below v0.9.2 (which then supersedes it).
+# For a plain release all three are the same "1.2.3".
+RPTTS_VERSION = "0.9.1B"
+RPTTS_FILE_VERSION = "0.9.1.1"
+RPTTS_RELEASE = "0.9.2-b"
 CURRENT_VERSION = RPTTS_VERSION if CUSTOM_BUILD else APP_VERSION
 USER_AGENT = ("RPTTS/" + RPTTS_VERSION) if CUSTOM_BUILD else ("RTTS/" + APP_VERSION)
 ORIGINAL_REPO_URL = "https://github.com/RobloxTTS/RTTS"     # the original project RPTTS is built on
@@ -89,6 +95,7 @@ STATS_CHOICE_FILE = DATA_DIR / "voice_stats_choice.txt"   # written by the insta
 # RPTTS: the installer's "Check GitHub for new versions" tick, left next to RPTTS.exe (RPTTS.iss). Read once on the
 # next start into the update_check setting, then deleted. Updates never write it, so they never change the choice.
 UPDATE_CHOICE_FILE = APP_DIR / "update_check_choice.txt"
+WHATS_NEW_FILE = APP_DIR / "whats_new_version.txt"   # written by Setup when an older version is upgraded
 # Anonymous voice stats (opt-in, see README > Privacy), sent to PostHog. The project API key starts with "phc_"
 # (PostHog > Project settings); the host is https://us.i.posthog.com or https://eu.i.posthog.com, whichever the
 # project is in. While the key is empty, RTTS sends nothing even with the setting on.
@@ -109,6 +116,7 @@ import rtts_tags  # noqa: E402  (what each engine does with chat tags: the Tags 
 import rtts_diag  # noqa: E402  (optional session diagnostics: per-message timings, card / memory samples)
 import rtts_translate  # noqa: E402  ("Translate my speech": the translation worker's app side, the dictionary)
 import rtts_guard  # noqa: E402  (Resource Protection: warns when the graphics card stays overloaded)
+import rtts_pitch  # noqa: E402  (RPTTS 0.9.2: Output pitch, applied after the voice and the character voice)
 
 # Before the rename to RTTS this app kept its settings in a folder named after the old name.
 OLD_DATA_DIR = DATA_DIR.parent / "RobloxChatVoice"
@@ -797,8 +805,11 @@ KOKORO_ESPEAK = {"a": "en-us", "b": "en-gb", "e": "es", "f": "fr-fr", "h": "hi",
                  "p": "pt-br"}                                                    # its phonemizer's names
 # RPTTS 0.9.1: the phonemizer for a message translated into one of Kokoro's languages (Voice > Into), whatever the
 # voice: the picked voice keeps its sound and reads the words with that language's pronunciation rules. Japanese and
-# Mandarin (KOKORO_READERS) are read by KokoroReaders instead of eSpeak.
-KOKORO_SPEECH = {"en": "en-us", "es": "es", "fr": "fr-fr", "hi": "hi", "it": "it", "pt": "pt-br", "ja": "ja", "zh": "zh"}
+# Mandarin (KOKORO_READERS) are read by KokoroReaders instead of eSpeak. RPTTS 0.9.2: Russian too, which Kokoro has no
+# voices for (experimental): eSpeak's Russian phonemes are all in Kokoro's vocabulary, while a voice's own English
+# reader spelled out every Cyrillic letter by name (measured).
+KOKORO_SPEECH = {"en": "en-us", "es": "es", "fr": "fr-fr", "hi": "hi", "it": "it", "pt": "pt-br", "ja": "ja", "zh": "zh",
+                 "ru": "ru"}
 KOKORO_READERS = ("ja", "zh")
 # RPTTS 0.9.1: voices much louder than the rest (measured: if_sara's level is 2-3x the others' and its peaks went past
 # full scale, so it clipped); their audio is scaled by this
@@ -823,6 +834,7 @@ DEFAULTS = {
     "output": "",
     "speed": 100,
     "volume": 100,
+    "output_pitch": 0,         # RPTTS 0.9.2: Voice Options > Output pitch, semitones -12..12 (0 = off: not processed)
     "key": "/",
     "only_roblox": True,
     "speakers": True,
@@ -1574,6 +1586,10 @@ def worker_error_problem(err, entry):
     if etype == "MemoryError" or "defaultcpuallocator" in low or "not enough memory" in low:
         return EngineProblem("memory", tr("%s ran out of memory (RAM) while it was loading.") % name,
                              tr("Close other programs, then pick it again, or pick a smaller model."), details)
+    if entry.get("id") == "qwen3-1.7b-int8" and "no kernel image is available" in low:
+        return EngineProblem(
+            "hardware", tr("This RPTTS build has no INT8 CUDA kernel for this graphics card."),
+            tr("Pick Qwen3-TTS 1.7B to keep using your graphics card with standard weights."), details)
     if "nvidia" in low and "cuda" in low:          # tts_worker.worker.pick_device: no card PyTorch can use
         return EngineProblem(
             "hardware", tr("%s can't use this PC's graphics card.") % name,
@@ -1852,9 +1868,14 @@ def resample_linear(audio, sr_from, sr_to):
 #  Updates (checked against this repo's latest GitHub release every time RTTS starts; RPTTS: RPTTS_REPO's releases,
 #  only in the installed exe and only while Settings > "Check for updates when RPTTS starts" is on)
 # --------------------------------------------------------------------------
-def version_tuple(v):
-    """'v1.2.3' / '1.2.3' -> (1, 2, 3), so versions compare as numbers."""
-    return tuple(int(n) for n in re.findall(r"\d+", v or "")[:3])
+def version_key(v):
+    """'v1.2.3' / '1.2.3.4' / '1.2.3-b' -> comparable tuple: up to four numbers, then 1 for a plain version or 0 when
+    a "-suffix" follows (a pre-release: '0.9.2-b' < '0.9.2'). (v0.9.1's version_tuple read the first three numbers.)"""
+    m = re.match(r"\s*[vV]?(\d+(?:\.\d+){0,3})(.*)", v or "")
+    if not m:
+        return (0, 0, 0, 0, 0)
+    nums = [int(n) for n in m.group(1).split(".")] + [0, 0, 0]
+    return tuple(nums[:4]) + (0 if m.group(2).startswith("-") else 1,)
 
 
 def fetch_latest_release():
@@ -3394,7 +3415,7 @@ def branded(text):
     return re.sub(r"\bRTTS\b", APP_TITLE, tr(text))
 
 
-INFO_TABS = {"translation": 1, "setup": 2, "about": 3}     # the Info window's tabs after Tags (open_info)
+INFO_TABS = {"translation": 1, "setup": 2, "about": 3, "whats-new": 4}
 
 
 class App:
@@ -3543,6 +3564,13 @@ class App:
         root.after(400, lambda: self.on_char_change(startup=True))   # load the saved character voice, if any
         if CUSTOM_BUILD:
             threading.Thread(target=self.warn_if_original_running, daemon=True).start()
+            try:
+                self.whats_new_pending = WHATS_NEW_FILE.read_text(encoding="ascii").strip() == RPTTS_VERSION
+            except (OSError, UnicodeError):
+                self.whats_new_pending = False
+            if self.whats_new_pending:
+                root.bind("<FocusIn>", self.show_updated_release, add="+")
+                root.after_idle(self.show_updated_release)
 
     # ---------------- UI ----------------
     def build_ui(self):
@@ -3580,6 +3608,8 @@ class App:
         self.v_pct = tk.StringVar()
         self.v_speed_txt = tk.StringVar(value="100%")
         self.v_vol_txt = tk.StringVar(value="100")
+        self.v_out_pitch = tk.DoubleVar(value=rtts_pitch.SLIDER_NEUTRAL)
+        self.v_out_pitch_txt = tk.StringVar(value=str(rtts_pitch.SLIDER_NEUTRAL))
         self.v_stream = tk.BooleanVar(value=True)    # Settings > Character voices: speak while converting
         self.v_char = tk.StringVar()                 # Character menu (RVC voice, or Off)
         self.v_pitch = tk.DoubleVar(value=0)
@@ -3604,7 +3634,11 @@ class App:
         identity = ttk.Frame(header)
         identity.pack(side="left", padx=12)
         ttk.Label(identity, text=APP_TITLE, style="Brand.TLabel").grid(row=0, column=0, sticky="w")
-        ttk.Label(identity, text="B E T A", style="Badge.TLabel").grid(row=0, column=1, padx=8)
+        badge = ttk.Frame(identity)
+        badge.grid(row=0, column=1, padx=8)
+        ttk.Label(badge, text="B E T A", style="Badge.TLabel").pack()
+        if CUSTOM_BUILD:
+            ttk.Label(badge, text=RPTTS_VERSION, style="Credit.TLabel").pack()
         ttk.Label(identity, text=APP_DESCRIPTION, style="Hint.TLabel").grid(row=1, column=0, columnspan=2, sticky="w")
         ttk.Button(header, text=tr("Settings..."), command=self.open_settings).pack(side="right")
         ttk.Button(header, text=tr("Appearance"), command=self.open_appearance).pack(side="right", padx=8)
@@ -3620,6 +3654,8 @@ class App:
                               ("Dictionary...", self.open_dictionary),
                               ("About RPTTS and privacy", lambda: self.open_info("about"))):
             self.guide_menu.add_command(label=tr(label), command=action)
+        if CUSTOM_BUILD:
+            self.guide_menu.insert_command(0, label=tr("What's New"), command=lambda: self.open_info("whats-new"))
 
         self.pages = nb = ttk.Notebook(outer)
         nb.grid(row=1, column=0, sticky="nsew")
@@ -3763,16 +3799,22 @@ class App:
         sl_volume = FlatSlider(g2, 0, 100, self.v_volume, self.on_slider)
         sl_volume.grid(row=1, column=1, sticky="ew", padx=8, pady=2)
         ttk.Label(g2, textvariable=self.v_vol_txt, width=6).grid(row=1, column=2)
+        # RPTTS 0.9.2: the finished voice raised or lowered (rtts_pitch), with or without a character voice
+        ttk.Label(g2, text=tr("Output pitch")).grid(row=2, column=0, sticky="w", pady=2)
+        sl_out_pitch = FlatSlider(g2, rtts_pitch.SLIDER_MIN, rtts_pitch.SLIDER_MAX, self.v_out_pitch, self.on_slider)
+        sl_out_pitch.grid(row=2, column=1, sticky="ew", padx=8, pady=2)
+        sl_out_pitch.bind("<Double-Button-1>", lambda e: sl_out_pitch._key_to(rtts_pitch.SLIDER_NEUTRAL))
+        ttk.Label(g2, textvariable=self.v_out_pitch_txt, width=6).grid(row=2, column=2)
         if CUSTOM_BUILD:                   # RTTS Custom (session 7): the speaking tone (Qwen3-TTS 1.7B)
-            ttk.Label(g2, text=tr("Tone")).grid(row=2, column=0, sticky="w", pady=2)
+            ttk.Label(g2, text=tr("Tone")).grid(row=3, column=0, sticky="w", pady=2)
             tf = ttk.Frame(g2)
-            tf.grid(row=2, column=1, columnspan=2, sticky="ew", padx=8, pady=2)
+            tf.grid(row=3, column=1, columnspan=2, sticky="ew", padx=8, pady=2)
             self.cb_tone = ttk.Combobox(tf, textvariable=self.v_tone, state="readonly", width=14,
                                         values=[tr(label) for _key, label in TONE_CHOICES])
             self.cb_tone.pack(side="left")
             ttk.Label(tf, textvariable=self.v_tone_note, style="Hint.TLabel").pack(side="left", padx=(8, 0))
             self.cb_tone.bind("<<ComboboxSelected>>", lambda e: self.on_tone_change())
-        self.sliders = [sl_speed, sl_volume] + self.char_sliders   # recoloured to the window background by apply_theme
+        self.sliders = [sl_speed, sl_volume, sl_out_pitch] + self.char_sliders   # recoloured by apply_theme
 
         # Chat options
         g3 = ttk.LabelFrame(audio, text=tr("Chat Options"), padding=(10, 6))
@@ -3902,6 +3944,8 @@ class App:
                                inactiveselectbackground=t["accent_dark"])
         tags_open = getattr(self, "tags_text", None) is not None and self.tags_text.winfo_exists()
         if tags_open:
+            self.tags_win.configure(bg=t["face"])
+            set_titlebar_dark(self.tags_win, t["dark"])
             self.style_tags_text(t)
         # the drop-down list of the comboboxes is a plain Tk listbox
         combos = [self.cb_lang, self.cb_voice, self.cb_model, self.cb_out, self.cb_char, self.cb_profile, self.cb_tr_target, self.cb_tone]
@@ -4448,6 +4492,11 @@ class App:
     def on_slider(self, *_):
         self.v_speed_txt.set("%d%%" % round(self.v_speed.get()))
         self.v_vol_txt.set("%d" % round(self.v_volume.get()))
+        self.v_out_pitch_txt.set(str(round(self.v_out_pitch.get())))
+
+    def out_pitch(self):
+        """Return the pitch in semitones for playback, settings and profiles."""
+        return rtts_pitch.slider_to_semitones(self.v_out_pitch.get())
 
     # ---------------- posting to the Tk thread ----------------
     def post(self, fn, *args):
@@ -4896,6 +4945,7 @@ class App:
         self.wanted_voice = str(d.get("voice") or "")   # a voice only the loaded model lists (e.g. a made one)
         self.v_speed.set(min(160, max(60, self._int(d.get("speed"), 100))))
         self.v_volume.set(min(100, max(0, self._int(d.get("volume"), 100))))
+        self.v_out_pitch.set(rtts_pitch.semitones_to_slider(d.get("output_pitch")))
         self.hotkeys = self.load_hotkeys(d)
         self.update_hotkey_labels()
         key = str(d.get("key") or "/")
@@ -4971,6 +5021,7 @@ class App:
             "output": self.output_name(),
             "speed": round(self.v_speed.get()),
             "volume": round(self.v_volume.get()),
+            "output_pitch": self.out_pitch(),
             "key": self.v_key.get().strip(),
             "only_roblox": bool(self.v_only.get()),
             "speakers": bool(self.v_mon.get()),
@@ -5666,7 +5717,7 @@ class App:
                 "protect": round(self.rvc_protect * 100), "speed": round(self.v_speed.get()),
                 "model": self.current_entry()["id"], "voice": self.voice_id(), "language": self.language(),
                 "translate": bool(self.v_translate.get()), "translate_to": self.tr_target_key(),
-                "tone": self.tone_key()}
+                "tone": self.tone_key(), "output_pitch": self.out_pitch()}
 
     def save_profile(self):
         """Save the character voice, pitch, index strength, speed and base voice under a name."""
@@ -5721,6 +5772,8 @@ class App:
             self.set_tone(p.get("tone"))
             self.update_tone_state()
         self.v_speed.set(min(160, max(60, self._int(p.get("speed"), 100))))
+        if "output_pitch" in p:                # (RPTTS 0.9.2; older profiles leave it as it is)
+            self.v_out_pitch.set(rtts_pitch.semitones_to_slider(p.get("output_pitch")))
         self.on_slider()
         self.v_pitch.set(min(24, max(-24, self._int(p.get("pitch"), 0))))
         self.v_index.set(min(100, max(0, self._int(p.get("index"), 75))))
@@ -5771,6 +5824,7 @@ class App:
                 "model": entry.get("id"), "voice": self.voice_id() if entry else None,
                 "character": self.char_id() or None, "preset": self.perf_preset, "rvc_streaming": self.rvc_streaming,
                 "interrupt": bool(self.v_interrupt.get()), "speed": round(self.v_speed.get()),
+                "output_pitch": self.out_pitch() if hasattr(self, "v_out_pitch") else 0,
                 "speakers_too": bool(self.v_mon.get()), "lead_s": LEAD_SILENCE, "tail_s": TAIL_SILENCE,
                 "translate": bool(self.v_translate.get()) if hasattr(self, "v_translate") else False,
                 "translate_to": self.tr_target_key() if hasattr(self, "v_tr_target") else None,
@@ -6303,6 +6357,7 @@ class App:
             "stream": self.rvc_streaming,      # ... converted while Orpheus makes it
             "preset": self.perf_preset,
             "tone": self.tone_for_job(),       # RTTS Custom (session 7): the speaking tone, or None (never in the text)
+            "pitch": self.out_pitch(),         # RPTTS 0.9.2: Output pitch in semitones (0 = not processed)
         }
         if not job["devices"]:
             self.set_status(tr("No audio output device selected"))
@@ -6319,14 +6374,30 @@ class App:
     def open_tags(self):
         self.open_info("tags")
 
+    def show_updated_release(self, _event=None):
+        """Show the installed release notes once, when the user is looking at RPTTS."""
+        if not self.whats_new_pending or self.closing or not self.app_focused():
+            return
+        self.whats_new_pending = False     # opening Info can itself cause more FocusIn events
+        try:
+            WHATS_NEW_FILE.unlink()
+        except FileNotFoundError:          # another RPTTS window already showed it
+            return
+        except OSError as e:
+            log_error("Couldn't clear the What's New marker: %s" % e)
+            return
+        self.open_info("whats-new")
+        self.whats_new_text.yview("current_release")
+
     def open_info(self, tab=None):
-        """Tabs: Tags (what each voice model does with chat tags, from rtts_tags, checked against the engines' own
-        tables; clicking a tag puts it in the Test box) and Translation ("Translate my speech")."""
+        """Open an Info & guides tab in the shared, nonmodal window."""
         if getattr(self, "tags_win", None) is not None and self.tags_win.winfo_exists():
             if tab is not None:
                 self.info_nb.select(INFO_TABS.get(tab, 0))
             self.tags_win.lift()
             self.tags_win.focus_force()
+            if tab == "whats-new":
+                self.whats_new_text.focus_set()
             return
         w = tk.Toplevel(self.root)
         self.tags_win = w
@@ -6334,6 +6405,7 @@ class App:
         w.resizable(False, True)
         w.transient(self.root)
         self.apply_icon(w)
+        w.bind("<Escape>", lambda _e: w.destroy())
         frame = ttk.Frame(w, padding=(12, 8, 12, 8))
         frame.grid(row=0, column=0, sticky="nsew")
         w.rowconfigure(0, weight=1)
@@ -6368,6 +6440,9 @@ class App:
             about = ttk.Frame(nb, padding=16)
             nb.add(about, text=tr("About RPTTS"))
             self.build_about_tab(about)
+            whats_new = ttk.Frame(nb, padding=(8, 8, 8, 4))
+            nb.add(whats_new, text=tr("What's New"))
+            self.build_whats_new_tab(whats_new)
 
         outer.rowconfigure(2, weight=1)
         top = ttk.Frame(outer)
@@ -6408,6 +6483,49 @@ class App:
         w.geometry("+%d+%d" % (self.root.winfo_x() + 60, self.root.winfo_y() + 60))
         self.apply_theme()
         w.focus_force()
+        if tab == "whats-new":
+            self.whats_new_text.focus_set()
+
+    def build_whats_new_tab(self, tab):
+        tab.rowconfigure(0, weight=1)
+        tab.columnconfigure(0, weight=1)
+        txt = self.whats_new_text = tk.Text(tab, height=24, width=78, wrap="word", font=ui_font(), relief="flat",
+                                            borderwidth=0, highlightthickness=0, padx=8, pady=6, cursor="arrow")
+        sb = ttk.Scrollbar(tab, orient="vertical", command=txt.yview)
+        txt.configure(yscrollcommand=sb.set)
+        txt.grid(row=0, column=0, sticky="nsew")
+        sb.grid(row=0, column=1, sticky="ns")
+        txt.tag_configure("head", font=ui_font(bold=True), spacing1=10, spacing3=5)
+        txt.tag_configure("bold", font=ui_font(bold=True))
+        txt.tag_configure("bullet", lmargin1=self.wrap_px(6), lmargin2=self.wrap_px(20), spacing3=4)
+        txt.tag_configure("paragraph", spacing3=6)
+        txt.mark_set("current_release", "1.0")
+        txt.mark_gravity("current_release", "left")
+        path = resource_path("CHANGELOG.md")
+        try:
+            notes = path.read_text(encoding="utf-8") if path else ""
+        except (OSError, UnicodeError):
+            notes = ""
+        releases = re.findall(r"^## ([^\n]+)\n(.*?)(?=^## |\Z)", notes, re.M | re.S)
+        if not releases:
+            txt.insert("end", tr("Release notes are unavailable."), "paragraph")
+        for title, body in releases:
+            if title.split()[:2] == ["RPTTS", RPTTS_VERSION]:
+                txt.mark_set("current_release", "end-1c")
+            txt.insert("end", title + "\n", "head")
+            for block in re.split(r"\n(?:[ \t]*\n)+|\n(?=- )", body.strip()):
+                line = " ".join(block.split())
+                if not line:
+                    continue
+                kind = "bullet" if line.startswith("- ") else "paragraph"
+                if kind == "bullet":
+                    line = "• " + line[2:]
+                line = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", line).replace("`", "")
+                for part in re.split(r"(\*\*[^*]+\*\*)", line):
+                    bold = part.startswith("**") and part.endswith("**")
+                    txt.insert("end", part[2:-2] if bold else part, (kind, "bold") if bold else kind)
+                txt.insert("end", "\n", kind)
+        txt.configure(state="disabled")
 
     TRANSLATION_HELP = [
         ("head", "Translating what you type"),
@@ -6418,13 +6536,16 @@ class App:
                  "restarting RTTS."),
         ("head", "Languages"),
         ("text", "English to Japanese (日本語): FuguMT. English to Mandarin Chinese (中文, simplified characters): "
-                 "OPUS-MT. English to Polish (Polski): OPUS-MT. English to Italian (Italiano): OPUS-MT. \"Into: Same "
+                 "OPUS-MT. English to Polish (Polski): OPUS-MT. English to Italian (Italiano): OPUS-MT. English to "
+                 "Portuguese (Português, Brazilian): OPUS-MT. English to Russian (Русский): OPUS-MT. \"Into: Same "
                  "as the voice\" translates into the language picked under Language, as before: English is spoken as "
                  "typed, and the languages there that have no translator yet are spoken as typed (RTTS says so). "
                  "Japanese is spoken natively by the Qwen3-TTS models, Pocket TTS and Kokoro; Mandarin by Qwen3-TTS, "
                  "Kokoro, Piper (Huayan) or eSpeak; Italian by Qwen3-TTS, Pocket TTS, Kokoro, Piper (Serena) or "
-                 "eSpeak; Polish by eSpeak only. Kokoro's Japanese and Mandarin need a one-time setup (Info & guides "
-                 "> Voice engines on this PC)."),
+                 "eSpeak; Portuguese by Qwen3-TTS, Kokoro, Piper (Faber) or eSpeak; Russian by Qwen3-TTS, Piper "
+                 "(Irina, Ruslan) or eSpeak (Kokoro's voices read it with eSpeak's Russian pronunciation, "
+                 "experimental); Polish by eSpeak only. Kokoro's Japanese and Mandarin need a one-time setup (Info & "
+                 "guides > Voice engines on this PC)."),
         ("head", "Translation and language conditioning"),
         ("text", "Picking a language without translation only changes how the voice speaks: Qwen3-TTS reads your "
                  "English words with that language's accent and rhythm (language conditioning). With translation "
@@ -6523,7 +6644,8 @@ class App:
 
     # ---------------- RTTS Custom: the translation dictionary ----------------
     DICT_LANG_LABELS = [("all", "All translated languages"), ("ja", "Japanese"), ("zh", "Chinese"),
-                        ("pl", "Polish"), ("it", "Italian"), ("en", "English (as typed)")]
+                        ("pl", "Polish"), ("it", "Italian"), ("pt", "Portuguese"), ("ru", "Russian"),
+                        ("en", "English (as typed)")]
 
     def open_dictionary(self):
         """Protected words and custom replacements (rtts_translate.Dictionary): add, edit, remove, import, export.
@@ -6745,7 +6867,7 @@ class App:
         self.style_tags_text(self.theme)
 
     def style_tags_text(self, t):
-        for txt in (self.tags_text, getattr(self, "tr_help", None)):
+        for txt in (self.tags_text, getattr(self, "tr_help", None), getattr(self, "whats_new_text", None)):
             if txt is None or not txt.winfo_exists():
                 continue
             txt.configure(bg=t["field"], fg=t["text"], selectbackground=t["accent_dark"],
@@ -6862,7 +6984,8 @@ class App:
             info = getattr(engine, "info", None) or {}
             trace.set(engine=getattr(engine, "entry", {}).get("id") or engine.__class__.__name__, voice=voice,
                       weights=info.get("weights"), character=(rvc or {}).get("voice"), preset=job.get("preset"),
-                      lead_s=LEAD_SILENCE, gpu0=rtts_diag.gpu_brief(), tone=job.get("tone"))
+                      lead_s=LEAD_SILENCE, gpu0=rtts_diag.gpu_brief(), tone=job.get("tone"),
+                      pitch=rtts_pitch.clamp(job.get("pitch")))
         if job.get("translate") is not None:  # RTTS Custom: the translation started at Enter (normally ready now)
             voice = self.finish_translation(job, engine, voice, trace)
             if job["gen"] != self.gen or self.closing:
@@ -6903,6 +7026,9 @@ class App:
             trace.mark("rvc_done")
             if audio is None or job["gen"] != self.gen:
                 return
+        # RPTTS 0.9.2: Output pitch, after the character voice and before the volume (nothing at 0 semitones)
+        audio = rtts_pitch.run(rtts_pitch.for_job(job, sr), np.asarray(audio, dtype=np.float32).reshape(-1))
+        rtts_pitch.note(trace, job)
         audio = np.asarray(audio, dtype=np.float32).reshape(-1) * job["volume"]
         np.clip(audio, -1.0, 1.0, out=audio)
         audio = np.concatenate([
@@ -6954,6 +7080,7 @@ class App:
         # RTTS Custom: the speed preset's buffer holds here too (it only did with a character voice): Gaming plays
         # steadier next to a game without a character voice as well
         refill = max(refill, rtts_stream.preset_settings(job.get("preset"), self.char_ratio)["buffer_s"])
+        pitch = rtts_pitch.for_job(job, sr)    # RPTTS 0.9.2: Output pitch (None at 0 semitones: not processed)
 
         def send(piece):
             nonlocal play_end
@@ -6982,8 +7109,13 @@ class App:
                 trace.mark("lock")
                 engine.trace = trace             # (WorkerEngine notes its timings here; others ignore it)
                 for piece in engine.stream(job["text"], voice, job["speed"], cancelled):
-                    piece = np.clip(np.asarray(piece, dtype=np.float32) * job["volume"], -1.0, 1.0)
+                    piece = np.asarray(piece, dtype=np.float32).reshape(-1)
                     made_s += len(piece) / float(sr)
+                    if pitch is not None:            # (keeps ~50 ms of each piece for the next one)
+                        piece = pitch.process(piece)
+                        if not len(piece):
+                            continue
+                    piece = np.clip(piece * job["volume"], -1.0, 1.0)
                     if started and not holding and time.time() > play_end + 0.05:
                         refills += 1                                   # ran dry: gather audio again
                         holding, refill = True, rtts_stream.refill_size(refills)
@@ -7004,10 +7136,17 @@ class App:
             if cancelled():
                 trace.set(outcome="cancelled")
                 return
+            if pitch is not None:                                      # the pitch shifter's last ~50 ms
+                rest = np.clip(pitch.flush() * job["volume"], -1.0, 1.0)
+                if started and not holding:
+                    send(rest)
+                else:
+                    held.append(rest)
             start()                                                    # short message: all made before the start
             send(np.zeros(int(sr * TAIL_SILENCE), dtype=np.float32))
         finally:
             trace.set(refills=refills, made_s=round(made_s, 3), engine_ratio=round(getattr(engine, "ratio", 0) or 0, 3))
+            rtts_pitch.note(trace, job)
             for q in feeds:
                 q.put(None)                                            # tells each player there is no more
             if started:
@@ -7473,7 +7612,7 @@ class App:
             if manual:
                 messagebox.showwarning(APP_TITLE, tr("Couldn't check for updates.\n\n%s") % err, parent=parent)
             return
-        if rel is None or version_tuple(rel["version"]) <= version_tuple(CURRENT_VERSION):
+        if rel is None or version_key(rel["version"]) <= version_key(RPTTS_RELEASE if CUSTOM_BUILD else CURRENT_VERSION):
             if manual:
                 messagebox.showinfo(APP_TITLE, branded("You have the latest version (RTTS %s).") % CURRENT_VERSION,
                                     parent=parent)

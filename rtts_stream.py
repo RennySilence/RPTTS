@@ -16,6 +16,7 @@ import traceback
 import numpy as np
 
 import rtts_diag
+import rtts_pitch
 from rtts_rvc import RVCError
 
 TAG = re.compile(r"<[a-z]+>")
@@ -266,6 +267,7 @@ def speak_character(app, engine, job, voice, rvc, synth_lock, lead_s, tail_s, lo
     play = _Playback(app, session.sr, job["devices"], cancelled, lead_s, trace, after=previous_playback(app))
     trace.set(behind_previous=play.after is not None)
     expected_s = expected_seconds(job["text"])
+    pitch = rtts_pitch.for_job(job, session.sr)     # RPTTS 0.9.2: Output pitch, after the character voice (None at 0)
     made = {"s": 0.0, "first_at": None, "first_s": 0.0, "last_at": None, "consumed": 0, "first_audio_s": None}
 
     def ratio():
@@ -296,6 +298,10 @@ def speak_character(app, engine, job, voice, rvc, synth_lock, lead_s, tail_s, lo
             trace.mark("rvc_first")
         made["last_at"] = now
         made["s"] += len(audio) / float(session.sr)
+        if pitch is not None:                    # (the shifter keeps ~40-50 ms of each piece for the next one)
+            audio = pitch.process(audio)
+            if not len(audio):
+                return
         piece = np.clip(audio * job["volume"], -1.0, 1.0).astype(np.float32)
         play.add(piece, start_need(preset["buffer_s"], expected_s, made["s"], ratio()), started)
 
@@ -343,6 +349,7 @@ def speak_character(app, engine, job, voice, rvc, synth_lock, lead_s, tail_s, lo
             _finish_without_streaming(app, engine, job, rvc, play, reader, all_frames, error, made, session.sr,
                                       tail_s, failure, log_error)
             return True
+        _pitch_rest(pitch, job, play, started)
         play.finish(tail_s, started)
         app.post(app.show_char_info)
         _measure(app, made)
@@ -352,6 +359,7 @@ def speak_character(app, engine, job, voice, rvc, synth_lock, lead_s, tail_s, lo
         if trace:
             trace.set(refills=play.refills, dry_ms=round(1000 * play.dry_s, 1), made_s=round(made["s"], 3),
                       char_ratio=round(app.char_ratio, 3) if app.char_ratio else None)
+        rtts_pitch.note(trace, job)
         _end_playback(app, job, play, trace)
         reader.join(5)
 
@@ -412,6 +420,7 @@ def speak_character_audio(app, engine, job, voice, rvc, synth_lock, lead_s, tail
     trace.set(behind_previous=play.after is not None)
     made = {"s": 0.0, "first_at": None, "first_s": 0.0, "last_at": None, "consumed": 0, "first_audio_s": None,
             "decision": {}}
+    pitch = rtts_pitch.for_job(job, session.sr)     # RPTTS 0.9.2: Output pitch, after the character voice (None at 0)
 
     def ratio():
         live = engine.live_ratio() if hasattr(engine, "live_ratio") else None
@@ -444,6 +453,10 @@ def speak_character_audio(app, engine, job, voice, rvc, synth_lock, lead_s, tail
             trace.mark("rvc_first")
         made["last_at"] = now
         made["s"] += len(audio) / float(session.sr)
+        if pitch is not None:                    # (the shifter keeps ~40-50 ms of each piece for the next one)
+            audio = pitch.process(audio)
+            if not len(audio):
+                return
         piece = np.clip(audio * job["volume"], -1.0, 1.0).astype(np.float32)
         r = ratio()
         need = start_need(start_buffer, expected_s, made["s"], r)
@@ -531,17 +544,20 @@ def speak_character_audio(app, engine, job, voice, rvc, synth_lock, lead_s, tail
                     out, osr = audio, engine.RATE
                 if out is None or app.gen != gen:
                     return True
+                pitch = rtts_pitch.restart(job, session.sr)   # (the message plays again from its start)
             else:                                             # part of it heard: the rest in the TTS voice
                 app.post(app.on_convert_failed, rvc["voice"], str(failure))
                 play.start(lambda: None)
                 out, osr = audio[made["consumed"]:], engine.RATE
             if osr != session.sr:
                 out = app.resample_linear(out, osr, session.sr)
+            out = rtts_pitch.run(pitch, np.asarray(out, dtype=np.float32).reshape(-1))   # (carries on, then its rest)
             piece = np.clip(np.asarray(out, dtype=np.float32) * job["volume"], -1.0, 1.0)
             play.started = False
             play.held, play.held_s = [piece], len(piece) / float(session.sr)
             play.finish(tail_s, lambda: app.post(app.set_status, app.speaking_text()))
             return True
+        _pitch_rest(pitch, job, play, started)
         play.finish(tail_s, started)
         app.post(app.show_char_info)
         _measure(app, made)
@@ -551,8 +567,19 @@ def speak_character_audio(app, engine, job, voice, rvc, synth_lock, lead_s, tail
         if trace:
             trace.set(refills=play.refills, dry_ms=round(1000 * play.dry_s, 1), made_s=round(made["s"], 3),
                       char_ratio=round(app.char_ratio, 3) if app.char_ratio else None)
+        rtts_pitch.note(trace, job)
         _end_playback(app, job, play, trace)
         reader.join(5)
+
+
+def _pitch_rest(pitch, job, play, on_start):
+    """RPTTS 0.9.2, Output pitch: the message is complete, so the shifter's last ~40-50 ms of audio go out before the
+    tail silence (nothing to do at 0 semitones)."""
+    if pitch is None:
+        return
+    rest = pitch.flush()
+    if len(rest):
+        play.add(np.clip(rest * job["volume"], -1.0, 1.0).astype(np.float32), float("inf"), on_start)
 
 
 def _end_playback(app, job, play, trace):
@@ -604,12 +631,15 @@ def _finish_without_streaming(app, engine, job, rvc, play, reader, all_frames, e
             out, osr = audio, engine.RATE
         if out is None or app.gen != gen:
             return
+        pitch = rtts_pitch.restart(job, sr)                 # (the message plays again from its start)
     else:
         app.post(app.on_convert_failed, rvc["voice"], str(failure))
         play.start(lambda: None)                            # anything converted and still held goes first
         out, osr = audio[made["consumed"]:], engine.RATE
+        pitch = rtts_pitch.for_job(job, sr)                 # (carries on from the converted part)
     if osr != sr:
         out = app.resample_linear(out, osr, sr)
+    out = rtts_pitch.run(pitch, np.asarray(out, dtype=np.float32).reshape(-1))   # RPTTS 0.9.2: Output pitch
     piece = np.clip(np.asarray(out, dtype=np.float32) * job["volume"], -1.0, 1.0)
     play.started = False
     play.held, play.held_s = [piece], len(piece) / float(sr)

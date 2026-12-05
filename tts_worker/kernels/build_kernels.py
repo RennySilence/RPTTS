@@ -16,7 +16,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 def main():
     from setuptools import setup
     from torch.utils.cpp_extension import BuildExtension, CUDAExtension
-    os.environ.setdefault("TORCH_CUDA_ARCH_LIST", "8.0;8.6;8.9+PTX")   # Ampere / Ada (bf16), PTX for newer cards
+    # Turing uses the toolkit's software BF16 conversions. Keep native Ampere/Ada images and forward PTX.
+    os.environ.setdefault("TORCH_CUDA_ARCH_LIST", "7.5;8.0;8.6;8.9+PTX")
     os.environ.setdefault("CUDA_HOME", os.environ.get("CUDA_PATH", ""))
     nvcc = ["-O3", "-std=c++17", "-allow-unsupported-compiler", "-Xcompiler", "/Zc:__cplusplus"]
     sys.argv = [sys.argv[0], "build_ext", "--build-lib", HERE, "--build-temp", os.path.join(HERE, "build")]
