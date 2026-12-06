@@ -1,5 +1,32 @@
 # Changelog
 
+## RPTTS 0.9.2 (Beta)
+
+- **Translate into German and Arabic:** Translate my speech now does English to German and to Modern Standard
+  Arabic (OPUS-MT by the University of Helsinki, CC BY 4.0, downloaded once when you pick the language, about
+  290 MB each and about 80 MB after it is prepared on your PC), with the dictionary, like the other languages.
+  German is spoken by Qwen3-TTS, Pocket TTS, Piper (Thorsten) and eSpeak; Arabic by Piper (Kareem).
+- **Pocket TTS speaks German, Brazilian Portuguese and Russian:** pick one of its voices under Voice > Language.
+  German and Portuguese are Kyutai's own models (a native speaker, Jürgen or Rafael, plus the English voices'
+  speakers); Russian is the community model Shtorm-PocketTTS-RU by ArtShtorm with six voices made for RPTTS.
+  Each model downloads the first time you pick one of its voices (357 / 357 / 438 MB) and runs on the processor
+  like English.
+- **Audio filters** (new Filters tab): Gas Mask (muffled, as if through a respirator), Robotic (metallic and
+  synthetic), Glitch (stutters, dropouts and digital crackle now and then) and Double Voice (a second, lower voice
+  speaks along). Tick any of them to combine them, each with its own Amount (1-100). They work with every voice
+  engine and character voice, after Output pitch, while the voice streams, on the processor, and cost nothing when
+  they are all off. Save Settings and character profiles keep them.
+- **Translate keybind:** Settings > Keybinds > Translation lets you pick a key (F1-F12, Insert, Pause ...) that
+  turns Translate my speech on and off, also while you play. No key is set until you choose one.
+- **Roleplay actions:** tick "Don't speak roleplay actions (*like this*)" (Settings > General) and text between
+  asterisks is left out of speech and translation: `*Adjusts her mask.* Good evening.` speaks only "Good
+  evening.", and a message that is only actions isn't spoken. Your chat message stays as you typed it.
+- **Chat messages survive a click away:** clicking elsewhere (or switching windows) while typing in Roblox chat
+  now keeps what you typed. Press / again to carry on with it; Enter speaks the finished message once. Long
+  messages are no longer dropped after 90 seconds of typing (only after 90 seconds without a key).
+- Open **Info & guides > Help & Support** for audio troubleshooting, the official RPTTS Discord and an optional
+  Ko-fi link. RPTTS and all its features remain free.
+
 ## RPTTS 0.9.1C (Beta)
 
 - **Fixed model downloads on Windows.** RPTTS now uses Windows' certificate validation for translation and voice

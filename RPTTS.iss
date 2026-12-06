@@ -108,9 +108,9 @@ Name: "app"; Description: "RPTTS with its built-in voices (Kokoro, Piper, eSpeak
 Name: "characters"; Description: "Character voices (RVC): speak in a character's voice"; Types: recommended full; ExtraDiskSpaceRequired: 4900000000
 Name: "engines"; Description: "Extra voice engines"; Types: recommended full light
 Name: "engines\chatterbox"; Description: "Chatterbox Turbo, Standard and Nano: expressive, with sound tags"; Types: recommended full; ExtraDiskSpaceRequired: 4600000000
-Name: "engines\pocket"; Description: "Pocket TTS: light English voices that run on the processor"; Types: recommended full light; ExtraDiskSpaceRequired: 700000000
+Name: "engines\pocket"; Description: "Pocket TTS: lightweight multilingual voices that run on the processor"; Types: recommended full light; ExtraDiskSpaceRequired: 700000000
 Name: "engines\qwen3"; Description: "Qwen3-TTS: the most natural voices and speaking tones (NVIDIA only)"; Types: full; ExtraDiskSpaceRequired: 4600000000
-Name: "translate"; Description: "Translate my speech: English to Japanese, Mandarin, Polish, Italian, Portuguese or Russian"; Types: recommended full light; ExtraDiskSpaceRequired: 150000000
+Name: "translate"; Description: "Translate my speech: English to Japanese, Mandarin, Polish, Italian, Portuguese, Russian, German or Arabic"; Types: recommended full light; ExtraDiskSpaceRequired: 150000000
 ; RPTTS 0.9.1: Kokoro's Japanese and Mandarin reader (setup_languages.ps1: misaki and its dictionaries, no PyTorch)
 Name: "kokorolang"; Description: "Japanese and Mandarin for Kokoro (its reader, on the processor)"; Types: recommended full light; ExtraDiskSpaceRequired: 450000000
 
@@ -161,6 +161,8 @@ Source: "requirements-languages.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "models\vocal-fx\*"; DestDir: "{app}\models\vocal-fx"; Excludes: "*.log"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "models\chatterbox-voices\*"; DestDir: "{app}\models\chatterbox-voices"; Flags: ignoreversion
 Source: "models\qwen3-voices\*"; DestDir: "{app}\models\qwen3-voices"; Flags: ignoreversion
+; RPTTS 0.9.2: the Russian Pocket TTS voices (recordings made for RPTTS)
+Source: "models\pocket-voices\*"; DestDir: "{app}\models\pocket-voices"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; uv, downloaded during setup (checked by SHA-256); updates keep the one there (tools\uv-<version>.ok)
 Source: "https://github.com/astral-sh/uv/releases/download/{#UvVer}/uv-x86_64-pc-windows-msvc.zip"; DestName: "uv.zip"; DestDir: "{app}\tools"; \
   Hash: "{#UvSha}"; ExternalSize: 45000000; Check: UvMissing; Flags: external download extractarchive recursesubdirs ignoreversion

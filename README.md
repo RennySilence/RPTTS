@@ -22,6 +22,9 @@ please support the original project too: star it, report bugs or contribute on G
 > **RPTTS is a beta.** Expect bugs and rough edges, and please report them on the
 > [Issues](https://github.com/RennySilence/RPTTS/issues) page. RPTTS is Windows only (10 or 11, 64-bit).
 
+**New in 0.9.2:** German and Arabic translation, more Pocket TTS languages, four audio filters, roleplay chat
+controls and an in-app Help & Support guide. See the [changelog](CHANGELOG.md#rptts-092-beta).
+
 ## Contents
 
 - [What RPTTS adds to RTTS](#what-rptts-adds-to-rtts)
@@ -29,9 +32,9 @@ please support the original project too: star it, report bugs or contribute on G
   [your data](#your-data-no-data-collection), [when RPTTS uses the internet](#when-rptts-uses-the-internet)
 - [Install](#install), [VB-CABLE](#vb-cable-the-virtual-microphone), [Getting started](#getting-started)
 - [The voices](#the-voices), [Character voices](#character-voices-rvc), [Translate my speech](#translate-my-speech),
-  [Output pitch](#output-pitch)
+  [Output pitch](#output-pitch), [Audio filters](#audio-filters), [Roleplay chat](#roleplay-chat)
 - [Updating](#updating), [Uninstalling](#uninstalling), [Where RPTTS keeps things](#where-rptts-keeps-things)
-- [Reporting a problem](#reporting-a-problem), [FAQ](#faq), [Known limitations](#known-limitations-beta), [Links and licences](#links-and-licences),
+- [Help & Support](#help--support), [Reporting a problem](#reporting-a-problem), [FAQ](#faq), [Known limitations](#known-limitations-beta), [Links and licences](#links-and-licences),
   [Build it yourself](#build-it-yourself), [Credits](#credits)
 
 ## What RPTTS adds to RTTS
@@ -48,8 +51,8 @@ adds, for roleplay:
   Tags guide (**Info & guides > Tags and expressions**) lists what each voice engine understands; click a tag there to
   try it.
 - **Speaking tones** for Qwen3-TTS 1.7B (Voice Options > Tone), such as soft-spoken, playful or serious.
-- **Translate my speech:** type in English and your listeners hear Japanese, Mandarin, Polish, Italian, Portuguese
-  or Russian, translated on your PC. A dictionary keeps names and words the way you want them.
+- **Translate my speech:** type in English and your listeners hear Japanese, Mandarin, Polish, Italian, Portuguese,
+  Russian, German or Arabic, translated on your PC. A dictionary keeps names and words the way you want them.
 - **Output pitch** (Voice Options): raise or lower the finished voice, with any voice engine, with or without a
   character voice.
 - **Resource Protection:** a small notice if the graphics card stays overloaded while you play, with a lighter voice
@@ -215,7 +218,7 @@ and character voices run best on an NVIDIA graphics card; Qwen3-TTS needs one.
 | **Chatterbox Turbo** | [Chatterbox](https://github.com/resemble-ai/chatterbox) by Resemble AI, its 350-million-parameter Turbo model. Very expressive, and it performs sound tags like `[laugh]`, `[sigh]`, `[whispering]` and `[angry]` itself. Fast enough for chat on a mid-range NVIDIA card. The one I use most. | 1.9 GB + 1.1 GB shared |
 | **Chatterbox Nano** | Chatterbox's 110-million-parameter model: lighter and quicker, with the same sound tags. | 0.9 GB + 1.1 GB shared |
 | **Chatterbox** | Resemble AI's original 500-million-parameter Chatterbox. Natural and steady, slower. Needs an NVIDIA card. | 3.2 GB |
-| **Pocket TTS** | [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) by Kyutai, a 100-million-parameter model made for the processor: no graphics card needed, and it speaks while the sentence is being made. English, 21 voices ([sources](https://huggingface.co/kyutai/tts-voices)): Alba, Anna, Azelma, Caro, Charles, Cosette, Eponine, Eve, Fantine, George, Jane, Javert, Jean, Marius, Mary, Michael, Paul, Vera, Bill, Peter, Stuart. Since 0.9.1 also Italian (Kyutai's Italian model: Giovanni and the English voices' speakers) and Japanese ([Pocket TTS Japanese](https://huggingface.co/takuma104/pocket-tts-ja-cc) by takuma104, a community model: ten synthetic voices), each downloaded when you pick one of its voices. | 350 MB English, 355 MB Italian, 226 MB Japanese |
+| **Pocket TTS** | [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) by Kyutai, a 100-million-parameter model made for the processor: no graphics card needed, and it speaks while the sentence is being made. English, 21 voices ([sources](https://huggingface.co/kyutai/tts-voices)): Alba, Anna, Azelma, Caro, Charles, Cosette, Eponine, Eve, Fantine, George, Jane, Javert, Jean, Marius, Mary, Michael, Paul, Vera, Bill, Peter, Stuart. Since 0.9.1 also Italian (Kyutai's Italian model: Giovanni and the English voices' speakers) and Japanese ([Pocket TTS Japanese](https://huggingface.co/takuma104/pocket-tts-ja-cc) by takuma104, a community model: ten synthetic voices). Since 0.9.2 also German (Kyutai's German model: Jürgen and the English voices' speakers), Brazilian Portuguese (Kyutai's Portuguese model: Rafael and the English voices' speakers) and Russian ([Shtorm-PocketTTS-RU](https://huggingface.co/ArtShtorm/Shtorm-PocketTTS-RU) by ArtShtorm, a community model: six voices made for RPTTS), each downloaded when you pick one of its voices. | 350 MB English, 355 MB Italian, 226 MB Japanese, 357 MB German, 357 MB Portuguese, 438 MB Russian |
 | **Qwen3-TTS 0.6B** | [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS) by Alibaba's Qwen team, run with [faster-qwen3-tts](https://github.com/andimarafioti/faster-qwen3-tts). Natural, speaks while it is made. Nine speakers (Ryan, Aiden, Vivian, Serena, Ono Anna, Sohee, Uncle Fu, Dylan, Eric), each in English, Spanish, French, Portuguese, German, Italian, Russian, Chinese and Japanese. | 2.5 GB |
 | **⚡ Qwen3-TTS 1.7B** | The larger Qwen3-TTS: the most natural voices in RPTTS, with speaking tones and style tags like `<laugh>`. 8 GB of video memory recommended when a game runs too. | 4.5 GB |
 | **⚡ Qwen3-TTS 1.7B int8** | Experimental: the same model with 8-bit weights, made when it loads. About 1 GB less video memory and faster. | (same files as 1.7B) |
@@ -233,6 +236,7 @@ people were used.
 |---|---|---|
 | **Vivian, Serena, Ono Anna, Ryan** | Chatterbox (all three models) | From about 25 seconds of speech by the Qwen3-TTS 1.7B speakers of the same names (`tts_worker/make_voice.py`), so Chatterbox can speak in a voice close to theirs. |
 | **Heart, Turbo, Zoe** | Qwen3-TTS 1.7B | Speaker profiles computed by Qwen3-TTS's own speaker encoder ([1.7B Base](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base)) from 35-90 seconds of speech by Kokoro's Heart, Chatterbox Turbo's built-in voice and Orpheus's Zoe (`tts_worker/make_qwen_voice.py`). |
+| **Vivian, Serena, Sohee, Ryan, Aiden, Uncle Fu** (Russian) | Pocket TTS Russian | Short Russian speech samples generated with the Qwen3-TTS 1.7B speakers of the same names. Pocket TTS uses these samples to produce the six voices. |
 | **Sound-tag recordings** | Qwen3-TTS (laughs, sighs, coughs, gasps, groans, sniffs, throat clears, shushes, in several lengths) | Qwen3-TTS can't make these sounds itself, so they were recorded with Chatterbox Turbo in the voices above (the long laughing fit is Qwen3-TTS's own laugh) and are played where the tag is (`tts_worker/make_vocal_fx.py`). |
 
 ### Which voice should I pick?
@@ -403,7 +407,7 @@ voice engine (Kokoro, Pocket TTS, Chatterbox Nano or Qwen3-TTS 1.7B int8) or the
 ## Translate my speech
 
 Tick **Translate my speech**, pick a language under **Into**, and type in English: your listeners hear Japanese,
-Mandarin Chinese, Polish, Italian, Portuguese (Brazilian) or Russian. Translation runs on your PC with [CTranslate2](https://github.com/OpenNMT/CTranslate2)
+Mandarin Chinese, Polish, Italian, Portuguese (Brazilian), Russian, German or Arabic (Modern Standard). Translation runs on your PC with [CTranslate2](https://github.com/OpenNMT/CTranslate2)
 and [SentencePiece](https://github.com/google/sentencepiece), only while the box is ticked. Each language's model
 downloads once (a few hundred MB) and is converted on your PC to a smaller, faster format.
 
@@ -415,15 +419,19 @@ downloads once (a few hundred MB) and is converted on your PC to a smaller, fast
 | Italian (0.9.1) | [OPUS-MT eng-ita](https://github.com/Helsinki-NLP/Tatoeba-Challenge/blob/master/models/eng-ita/README.md) by the University of Helsinki | CC BY 4.0 |
 | Portuguese (0.9.1B) | [OPUS-MT eng-por](https://github.com/Helsinki-NLP/Tatoeba-Challenge/blob/master/models/eng-por/README.md) by the University of Helsinki | CC BY 4.0 |
 | Russian (0.9.1B) | [OPUS-MT eng-rus](https://github.com/Helsinki-NLP/Tatoeba-Challenge/blob/master/models/eng-rus/README.md) by the University of Helsinki | CC BY 4.0 |
+| German (0.9.2) | [OPUS-MT eng-deu](https://github.com/Helsinki-NLP/Tatoeba-Challenge/blob/master/models/eng-deu/README.md) by the University of Helsinki | CC BY 4.0 |
+| Arabic (0.9.2) | [OPUS-MT eng-ara](https://github.com/Helsinki-NLP/Tatoeba-Challenge/blob/master/models/eng-ara/README.md) by the University of Helsinki | CC BY 4.0 |
 
 Tags like `[laugh]` are never translated, and dictionary words keep their spelling. If a translation fails, RPTTS
 speaks your English and says so. Voices that don't officially speak the target language try anyway (experimental
 pronunciation). Translation is machine translation: it can be wrong.
 
-Portuguese is spoken by Qwen3-TTS, Kokoro (Dora, Alex, Santa), Piper (Faber) and eSpeak; Russian by Qwen3-TTS, Piper
-(Irina, Ruslan) and eSpeak. Kokoro's other voices read both with eSpeak's pronunciation (experimental). The
-English-only voice engines (Chatterbox, Pocket TTS, Orpheus, Piper's English voices) can't read Russian letters, so
-for Russian pick one of the voices above.
+Portuguese is spoken by Qwen3-TTS, Pocket TTS, Kokoro (Dora, Alex, Santa), Piper (Faber) and eSpeak; Russian by
+Qwen3-TTS, Pocket TTS, Piper (Irina, Ruslan) and eSpeak; German by Qwen3-TTS, Pocket TTS, Piper (Thorsten) and eSpeak;
+Arabic only by Piper (Kareem). Kokoro's other voices read Portuguese and Russian with eSpeak's pronunciation
+(experimental). For Pocket TTS, pick one of its voices in that language (Voice > Language): its English voices
+read other languages as English. The English-only voice engines (Chatterbox, Orpheus, Piper's English voices) can't
+read Russian or Arabic letters, so for those languages pick one of the voices above.
 
 ## Output pitch
 
@@ -436,6 +444,21 @@ It isn't the same as a character voice's **Pitch**. That one changes the melody 
 keeps the character's own sound. Output pitch moves the whole sound, so a few steps up sound younger or smaller, a few
 steps down bigger or older, and large steps sound like an effect. It runs on the processor and uses about 1 % of one
 processor core while speaking; in tests the first sound came as quickly as without it.
+
+## Audio filters
+
+Use the **Filters** tab to add **Gas Mask**, **Robotic**, **Glitch** or **Double Voice** to the finished voice. Turn
+on any combination and set each filter's **Amount** from 1 to 100. Filters work with every voice engine and with
+character voices. **Save Settings** and character profiles keep your filter settings.
+
+## Roleplay chat
+
+- **Translate keybind.** Pick a key under **Settings > Keybinds > Translation** to toggle **Translate my speech**
+  while you play. Download your chosen language once using the app before using the key in Roblox.
+- **Skip roleplay actions.** Under **Settings > General > Experimental**, turn on **Don't speak roleplay actions**.
+  In `*waves* Good evening`, RPTTS translates and speaks “Good evening”. Roblox still gets the full chat message.
+- **Resume a draft.** If you click away from Roblox chat or switch windows mid-message, press `/` in Roblox again
+  to resume the draft. RPTTS assumes the cursor is at the end. Pressing Enter while the draft is on hold clears it.
 
 ## Updating
 
@@ -452,6 +475,8 @@ installing it. To update without being asked, turn on **Install updates automati
 You can also download a newer installer from [Releases](https://github.com/RennySilence/RPTTS/releases) and run it
 over your copy. The main header shows your version under **BETA**. After an upgrade, RPTTS shows the current
 release notes once. You can close them and reopen the full offline history under **Info & guides > What's New**.
+
+If you are updating from 0.9.1C, the old update prompt may show **0.9.2.1**, the GitHub tag number for RPTTS **0.9.2**.
 
 ## Uninstalling
 
@@ -478,6 +503,12 @@ Discord, YouTube or TikTok links, file hosts, download sites, Roblox games or ot
 Signs of a fake: it asks for your Roblox password, cookie or 2-step code, tells you to turn off your antivirus, costs
 money, or comes as anything other than `RPTTS-Setup-<version>.exe`. **RPTTS never does any of that.** If you find a
 fake, please [open an issue](https://github.com/RennySilence/RPTTS/issues).
+
+## Help & Support
+
+Open **Info & guides > Help & Support** for audio troubleshooting and links to the official RPTTS Discord and the
+optional Ko-fi page. RPTTS and all its features are free.
+[RPTTS Discord](https://discord.gg/Sxyc5N5qRG) · [Ko-fi](https://ko-fi.com/rennysilence)
 
 ## Reporting a problem
 
@@ -545,7 +576,11 @@ include that file (check it first: it can contain file paths of your PC). See [R
   runs on the processor too, but slowly).
 - Chatterbox is no longer maintained upstream.
 - Polish, Russian with Kokoro, and other languages a voice doesn't officially speak are experimental
-  pronunciation. Voice engines that only speak English can't read Russian letters.
+  pronunciation. Voice engines that only speak English can't read Russian or Arabic letters.
+- Arabic is written without most vowels, and translations add only some vowel marks: Piper's Kareem, the only Arabic
+  voice, has to guess the rest, so some words come out wrong. No Pocket TTS model for Arabic exists yet.
+- Pocket TTS's Russian model reads Cyrillic only: RPTTS writes numbers as Russian words and spells English names in
+  Cyrillic letters, roughly. Its Russian stress is learned without stress marks, so it is sometimes wrong.
 - Output pitch moves the whole sound, including what makes a voice sound like itself: large steps sound processed.
 - Kokoro's Mandarin voices are its weakest (its author rates them lowest: little training data). Pocket TTS's
   Japanese model is a community model: it misreads some words and can add a short sound at the end.
@@ -566,8 +601,9 @@ models are downloaded from their original sources, not redistributed, except the
 | [Chatterbox](https://github.com/resemble-ai/chatterbox) ([Turbo](https://huggingface.co/ResembleAI/chatterbox-turbo), [standard](https://huggingface.co/ResembleAI/chatterbox), [Nano](https://huggingface.co/ResembleAI/chatterbox-nano)) | Chatterbox voices | MIT (code and models) |
 | [Perth](https://github.com/resemble-ai/Perth) | Chatterbox's watermark | MIT |
 | [CosyVoice](https://github.com/FunAudioLLM/CosyVoice) | Chatterbox's decoder is adapted from it; RPTTS's streaming follows CosyVoice 2 | Apache-2.0 |
-| [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) ([model](https://huggingface.co/kyutai/pocket-tts-without-voice-cloning), [voices](https://huggingface.co/kyutai/tts-voices)) | Pocket TTS, English and Italian | Code MIT; models CC BY 4.0; voices CC BY 4.0 or CC0, except Cosette and Jean: CC BY-NC 4.0 (non-commercial use only) |
+| [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) ([model](https://huggingface.co/kyutai/pocket-tts-without-voice-cloning), [voices](https://huggingface.co/kyutai/tts-voices)) | Pocket TTS, English, Italian, German and Portuguese | Code MIT; models CC BY 4.0; voices CC BY 4.0 or CC0, except Cosette and Jean: CC BY-NC 4.0 (non-commercial use only) |
 | [Pocket TTS Japanese](https://huggingface.co/takuma104/pocket-tts-ja-cc) by takuma104, based on Pocket TTS by Kyutai | Pocket TTS's Japanese voices | CC BY 4.0 (its voices were made with Irodori-TTS, MIT) |
+| [Shtorm-PocketTTS-RU](https://huggingface.co/ArtShtorm/Shtorm-PocketTTS-RU) by ArtShtorm, based on Pocket TTS by Kyutai | Pocket TTS's Russian voices | CC BY 4.0 (its voices were made for RPTTS with Qwen3-TTS, Apache-2.0) |
 | [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS) ([0.6B](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice), [1.7B](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice), [1.7B Base](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base)) | Qwen3-TTS voices; the Base model's speaker encoder made the Heart, Turbo and Zoe profiles | Apache-2.0 |
 | [faster-qwen3-tts](https://github.com/andimarafioti/faster-qwen3-tts), [qwen-tts-hf](https://pypi.org/project/qwen-tts-hf/) | Running Qwen3-TTS | MIT; Apache-2.0 |
 | [RVC](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI), [rvc-python](https://github.com/daswer123/rvc-python) | Character voices (parts adapted in `rvc_worker`) | MIT |
@@ -575,7 +611,7 @@ models are downloaded from their original sources, not redistributed, except the
 | [PyTorch](https://pytorch.org) | Runs the voice engines and character voices | BSD-3-Clause |
 | [CTranslate2](https://github.com/OpenNMT/CTranslate2), [SentencePiece](https://github.com/google/sentencepiece) | Translate my speech | MIT; Apache-2.0 |
 | [FuguMT en-ja](https://huggingface.co/staka/fugumt-en-ja) | Japanese translation | CC BY-SA 4.0 |
-| [OPUS-MT / Tatoeba-MT](https://github.com/Helsinki-NLP/Tatoeba-Challenge) (eng-zho, eng-pol, eng-ita, eng-por, eng-rus) | Mandarin, Polish, Italian, Portuguese and Russian translation | CC BY 4.0 |
+| [OPUS-MT / Tatoeba-MT](https://github.com/Helsinki-NLP/Tatoeba-Challenge) (eng-zho, eng-pol, eng-ita, eng-por, eng-rus, eng-deu, eng-ara) | Mandarin, Polish, Italian, Portuguese, Russian, German and Arabic translation | CC BY 4.0 |
 | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) | Kokoro voices | Apache-2.0; MIT |
 | [misaki](https://github.com/hexgrad/misaki) with [fugashi](https://github.com/polm/fugashi) (MeCab), [UniDic-lite](https://github.com/polm/unidic-lite), [jieba](https://github.com/fxsjy/jieba), [pypinyin](https://github.com/mozillazg/python-pinyin) and [cn2an](https://github.com/Ailln/cn2an) | Kokoro's Japanese and Mandarin reader (optional setup) | Apache-2.0; MIT and BSD-3-Clause (MeCab); MIT and BSD-3-Clause (UniDic); MIT; MIT; MIT |
 | [Piper](https://github.com/rhasspy/piper), [piper-voices](https://huggingface.co/rhasspy/piper-voices) | Piper voices | MIT; each voice's own licence (see its model card) |

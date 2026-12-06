@@ -44,6 +44,30 @@ Italian (RPTTS 0.9.1): Giovanni speaks Italian natively (Common Voice, CC0); the
 above, as Kyutai computed them for its Italian model (same sources and licences). Kyutai's Spanish, German,
 Portuguese, French and Dutch speakers are not offered.
 
+German and Portuguese (RPTTS 0.9.2): Kyutai's own German and Portuguese models (same repository and licence, CC BY
+4.0). Juergen speaks German natively and Rafael Portuguese; Kyutai publishes their states with the models under the
+repository's licence but doesn't document the source recordings (its README links `de-DE-juergen.mp3` and
+`g-Vi8PgmSY0-enhanced-v2.wav` on an undocumented branch). The other German and Portuguese voices are the speakers
+above, as Kyutai computed them for each model (same sources and licences). Kyutai's Spanish, French, Italian and
+Dutch speakers are not offered with these models.
+
+### Pocket TTS Russian (RPTTS 0.9.2)
+
+Model: [ArtShtorm/Shtorm-PocketTTS-RU](https://huggingface.co/ArtShtorm/Shtorm-PocketTTS-RU) v2 "fast"
+(`model_fast.safetensors`, `config.yaml`, `tokenizer.model`; weights CC BY 4.0), by ArtShtorm, fine-tuned from
+Kyutai's Pocket TTS (CC BY 4.0; the card: "Основа — Kyutai pocket-tts © Kyutai Labs"). Made for reading books, with
+voice cloning and no voices of its own. Its card asks for voice cloning only with the voice owner's explicit
+consent and forbids impersonation and disinformation. Known limits from the card: Latin letters and digits aren't
+supported (RPTTS writes digits as Russian words and spells Latin letters in Cyrillic before it speaks), stress marks
+help (translated text has none), pauses at punctuation are sometimes long, and the volume can drop towards the end
+of a long piece.
+
+Its six voices (`models\pocket-voices\ru\*.wav`, packed with RPTTS) are short Russian recordings made for RPTTS on
+the developer's PC with Qwen3-TTS 1.7B (Apache-2.0) and its built-in speakers Vivian, Serena, Sohee, Ryan, Aiden and
+Uncle Fu speaking a neutral sentence (`benchmarks/checks/voice_refs.py --passage ru`): synthetic voices, nobody's
+recording, like the Chatterbox voices made from the same speakers. RPTTS turns each into a voice state the first
+time it is used and keeps it in `models\pocket-tts\russian\embeddings\`.
+
 ### Pocket TTS Japanese (RPTTS 0.9.1)
 
 Model: [takuma104/pocket-tts-ja-cc](https://huggingface.co/takuma104/pocket-tts-ja-cc) (weights CC BY 4.0), by

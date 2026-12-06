@@ -16,6 +16,7 @@ import traceback
 import numpy as np
 
 import rtts_diag
+import rtts_filters  # RPTTS 0.9.2 phase 2: audio filters (after Output pitch)
 import rtts_pitch
 from rtts_rvc import RVCError
 
@@ -267,7 +268,7 @@ def speak_character(app, engine, job, voice, rvc, synth_lock, lead_s, tail_s, lo
     play = _Playback(app, session.sr, job["devices"], cancelled, lead_s, trace, after=previous_playback(app))
     trace.set(behind_previous=play.after is not None)
     expected_s = expected_seconds(job["text"])
-    pitch = rtts_pitch.for_job(job, session.sr)     # RPTTS 0.9.2: Output pitch, after the character voice (None at 0)
+    pitch = rtts_filters.after_voice(job, session.sr)     # Output pitch, then the filters (None when both are off)
     made = {"s": 0.0, "first_at": None, "first_s": 0.0, "last_at": None, "consumed": 0, "first_audio_s": None}
 
     def ratio():
@@ -359,7 +360,7 @@ def speak_character(app, engine, job, voice, rvc, synth_lock, lead_s, tail_s, lo
         if trace:
             trace.set(refills=play.refills, dry_ms=round(1000 * play.dry_s, 1), made_s=round(made["s"], 3),
                       char_ratio=round(app.char_ratio, 3) if app.char_ratio else None)
-        rtts_pitch.note(trace, job)
+        rtts_filters.note(trace, job)
         _end_playback(app, job, play, trace)
         reader.join(5)
 
@@ -420,7 +421,7 @@ def speak_character_audio(app, engine, job, voice, rvc, synth_lock, lead_s, tail
     trace.set(behind_previous=play.after is not None)
     made = {"s": 0.0, "first_at": None, "first_s": 0.0, "last_at": None, "consumed": 0, "first_audio_s": None,
             "decision": {}}
-    pitch = rtts_pitch.for_job(job, session.sr)     # RPTTS 0.9.2: Output pitch, after the character voice (None at 0)
+    pitch = rtts_filters.after_voice(job, session.sr)     # Output pitch, then the filters (None when both are off)
 
     def ratio():
         live = engine.live_ratio() if hasattr(engine, "live_ratio") else None
@@ -544,7 +545,7 @@ def speak_character_audio(app, engine, job, voice, rvc, synth_lock, lead_s, tail
                     out, osr = audio, engine.RATE
                 if out is None or app.gen != gen:
                     return True
-                pitch = rtts_pitch.restart(job, session.sr)   # (the message plays again from its start)
+                pitch = rtts_filters.after_voice_restart(job, session.sr)   # (the message plays again from its start)
             else:                                             # part of it heard: the rest in the TTS voice
                 app.post(app.on_convert_failed, rvc["voice"], str(failure))
                 play.start(lambda: None)
@@ -567,7 +568,7 @@ def speak_character_audio(app, engine, job, voice, rvc, synth_lock, lead_s, tail
         if trace:
             trace.set(refills=play.refills, dry_ms=round(1000 * play.dry_s, 1), made_s=round(made["s"], 3),
                       char_ratio=round(app.char_ratio, 3) if app.char_ratio else None)
-        rtts_pitch.note(trace, job)
+        rtts_filters.note(trace, job)
         _end_playback(app, job, play, trace)
         reader.join(5)
 
@@ -631,12 +632,12 @@ def _finish_without_streaming(app, engine, job, rvc, play, reader, all_frames, e
             out, osr = audio, engine.RATE
         if out is None or app.gen != gen:
             return
-        pitch = rtts_pitch.restart(job, sr)                 # (the message plays again from its start)
+        pitch = rtts_filters.after_voice_restart(job, sr)                 # (the message plays again from its start)
     else:
         app.post(app.on_convert_failed, rvc["voice"], str(failure))
         play.start(lambda: None)                            # anything converted and still held goes first
         out, osr = audio[made["consumed"]:], engine.RATE
-        pitch = rtts_pitch.for_job(job, sr)                 # (carries on from the converted part)
+        pitch = rtts_filters.after_voice(job, sr)                 # (carries on from the converted part)
     if osr != sr:
         out = app.resample_linear(out, osr, sr)
     out = rtts_pitch.run(pitch, np.asarray(out, dtype=np.float32).reshape(-1))   # RPTTS 0.9.2: Output pitch

@@ -65,10 +65,10 @@ APP_VERSION = "1.1.1"      # the original RTTS release this build is based on
 # installer's AppVersion, which Setup compares with the installed one). RPTTS_RELEASE = the GitHub tag without "v",
 # what the updater compares (version_key). 0.9.1B: v0.9.1's updater reads only the tag's first three numbers, so
 # 0.9.1B used v0.9.2-b. Its updater ranks all suffixes equally, so 0.9.1C uses the newer plain v0.9.2 tag.
-# For a plain release all three are the same "1.2.3".
-RPTTS_VERSION = "0.9.1C"
-RPTTS_FILE_VERSION = "0.9.1.2"
-RPTTS_RELEASE = "0.9.2"
+# 0.9.2 uses a fourth tag component so the installed 0.9.1C updater sees a newer release.
+RPTTS_VERSION = "0.9.2"
+RPTTS_FILE_VERSION = "0.9.2"
+RPTTS_RELEASE = "0.9.2.1"
 CURRENT_VERSION = RPTTS_VERSION if CUSTOM_BUILD else APP_VERSION
 USER_AGENT = ("RPTTS/" + RPTTS_VERSION) if CUSTOM_BUILD else ("RTTS/" + APP_VERSION)
 ORIGINAL_REPO_URL = "https://github.com/RobloxTTS/RTTS"     # the original project RPTTS is built on
@@ -77,6 +77,8 @@ GITHUB_REPO = RPTTS_REPO if CUSTOM_BUILD else "RobloxTTS/RTTS"
 REPO_URL = "https://github.com/" + GITHUB_REPO
 RELEASES_URL = REPO_URL + "/releases/latest"
 README_URL = REPO_URL + "#readme"
+RPTTS_DISCORD_URL = "https://discord.gg/Sxyc5N5qRG"
+RPTTS_KOFI_URL = "https://ko-fi.com/rennysilence"
 # RPTTS_UPDATE_API (tests only) points the update check at another URL, e.g. a local server with a fake release
 LATEST_RELEASE_API = (os.environ.get("RPTTS_UPDATE_API")
                       or "https://api.github.com/repos/%s/releases/latest" % GITHUB_REPO)
@@ -117,6 +119,7 @@ import rtts_diag  # noqa: E402  (optional session diagnostics: per-message timin
 import rtts_translate  # noqa: E402  ("Translate my speech": the translation worker's app side, the dictionary)
 import rtts_guard  # noqa: E402  (Resource Protection: warns when the graphics card stays overloaded)
 import rtts_pitch  # noqa: E402  (RPTTS 0.9.2: Output pitch, applied after the voice and the character voice)
+import rtts_filters  # noqa: E402  (RPTTS 0.9.2 phase 2: audio filters, after Output pitch)
 from rvc_worker import rtts_https  # noqa: E402
 
 # Before the rename to RTTS this app kept its settings in a folder named after the old name.
@@ -403,9 +406,98 @@ POCKET_JA_FILES = hf_files("takuma104/pocket-tts-ja-cc", "6bfc869a67f0a58fef4534
      "c30e3bc60da1f8bd0a320e518b945fe0e6195b7052dae09fcacb9b48c8c14841")] + [
     ("pocket-tts/japanese/voices/%s.wav" % v, "voices/%s.wav" % v, size, sha)
     for v, _label, size, sha in POCKET_JA_VOICE_FILES])
-POCKET_LANG_FILES = {"it": POCKET_IT_FILES, "ja": POCKET_JA_FILES}
+# RPTTS 0.9.2: German and Brazilian Portuguese are Kyutai's own models (same repository and licence, CC BY 4.0, like
+# Italian): Juergen speaks German natively and Rafael Portuguese (Kyutai doesn't document these two recordings'
+# sources); the others are the English voices' speakers computed by Kyutai for each model. Russian is
+# ArtShtorm/Shtorm-PocketTTS-RU v2 "fast" (CC BY 4.0, Pocket TTS fine-tuned for Russian, with voice cloning and no
+# voices of its own): its voices are short Russian recordings made for RPTTS with Qwen3-TTS 1.7B's speakers
+# (models\pocket-voices\ru, packed with RPTTS like models\chatterbox-voices; made by benchmarks\checks\voice_refs.py),
+# turned into voice states on first use like the Japanese ones. No Pocket TTS model for Arabic exists (searched
+# 2026-12-05).
+_PK_LANG = ("kyutai/pocket-tts-without-voice-cloning", "0fc18535ef60b43603130f82832a2b6dbbe6b04b")
+POCKET_DE_VOICE_FILES = [
+    ("juergen", "Jürgen (male)", 6096696, "65104a25b2aa797c50b2cee555cb75deb6abba10169168b95857227a054126d1"),
+    ("alba", "Alba (female)", 6244152, "e34da39d613abe74a8a255426c816738372f085a83604c0c441845d7ae6c8192"),
+    ("anna", "Anna (female)", 7620408, "54e036b70a09478ed11a5108c1e651c6d59ddd63db8191ad9b8264c0cc0d677e"),
+    ("azelma", "Azelma (female)", 7178040, "0df5e6ab44f1adccd6717ddac4444a8a82e25bb9b2ef98c73aa20fd033cf87cb"),
+    ("eponine", "Eponine (female)", 6932280, "73cddc2c86df453d4a0d8be05814a9e9d8c050be03cf2ce8bd9df0624c4c8a57"),
+    ("eve", "Eve (female)", 6145848, "de30237de9ab96251ca7d73746f1ecc8184b91b8f025f8c06096f7a33afe7bbf"),
+    ("fantine", "Fantine (female)", 6440760, "b77367001a30d0862e83741f19ba9263870d882310e19a0cac3ba8befe406b04"),
+    ("jane", "Jane (female)", 7325496, "bd1bc91fd38a724b14f5c9cb4d67327f968568beb28d72fe7bb81f0fba75b685"),
+    ("mary", "Mary (female)", 5949240, "aa2f706eeed7ff410778b3e23070b8f6dd27c27460b76cdd1baef4f7d7d61da5"),
+    ("vera", "Vera (female)", 6686520, "b3e44170a5a4fa97ecdabaac23706cc06e03bd3e9c0492b2aa43582c6cdc18cc"),
+    ("caro_davy", "Caro (female)", 5064504, "1f19753a2d06366db2dc261bf9026f582836cde579fea9857a21e9f28c474362"),
+    ("cosette", "Cosette (female)", 6244152, "193030388c5b3046f711926ab42181a414b775e99477119e9503d0e59ad4b334"),
+    ("charles", "Charles (male)", 6195000, "81199ad1a12f63dc2d47df1da3c55ca010cfe9e222ddffbeea056c372450af0b"),
+    ("george", "George (male)", 5900088, "a6c1a5b927b8481dbac08beada45f00b478716aeaf81f080f98c6ba04e65c12b"),
+    ("michael", "Michael (male)", 7128888, "cf14510456e4a0047160f052ccaa35a24b012eddf260b593b64dfa9fa1fe6d73"),
+    ("paul", "Paul (male)", 6833976, "3b4afcddd3c88a4daa3a19a8e3d84a1c08cb06483442d3623d10bd00bdbe9bf5"),
+    ("javert", "Javert (male)", 6145848, "c6ed2465f41a015d78c4dee4be1d4a517e25db3cb43e944e27f984e70006822f"),
+    ("marius", "Marius (male)", 6244152, "1919d2fed89aa8f894753569fe15079f20abc4c9859ed9da889c8b282b244449"),
+    ("jean", "Jean (male)", 6096696, "edc98158f39c0dfb73d5e461289dcb163b47f2350dbaead5032263d73cd28c2b"),
+    ("bill_boerst", "Bill (male)", 6539064, "15c4f662fdd05a1d379a589466ce31a4fa34ebdec9a3e9d94ec6ef5d8a1efbd1"),
+    ("peter_yearsley", "Peter (male)", 3639088, "50360c335454f22bb80353e83070f33ccb08d7223449855f4078a3ebce6ca70d"),
+    ("stuart_bell", "Stuart (male)", 5064504, "60062fc7b9f52bcdf7cfdfc574abb84e476595979283bdadfcd53cf6b5b3e384"),
+]
+POCKET_DE_MODEL = (219029196, "9fe42605604832349e3f495177bde56b77ae8fee73b2ed4b63236092ccde7621")
+POCKET_PT_VOICE_FILES = [
+    ("rafael", "Rafael (male)", 6244152, "5aadaa0adf8d4c095f8c90cd2ece0006bbd5c66325ed01af9f955ddc8a2b5236"),
+    ("alba", "Alba (female)", 6244152, "494d52b7f3b91ed4ff3dec90b44a7f985194485cf5c46cf903867ae8fdc6d2aa"),
+    ("anna", "Anna (female)", 7620408, "6933387edee7aee630834fe2e8bd40a4bf73b5e364da997388fd5de1cb8f5b5d"),
+    ("azelma", "Azelma (female)", 7178040, "8b26e719afe49fda3c6b1a23aa1e11e1c842c466ec83f83df016df2f12155270"),
+    ("eponine", "Eponine (female)", 6932280, "bf074c83a0741555e28abd3a6ad7fb195a90bdeae1d18b4f414ac43077cf46bc"),
+    ("eve", "Eve (female)", 6145848, "86840ca3163b6050212ff37e9048575581aff75b74fb40d74ae2f52e6366fc7a"),
+    ("fantine", "Fantine (female)", 6440760, "0934eabaa5fa5fe12535614c136bf4d073d4fe1085124495b4866011a02b4a11"),
+    ("jane", "Jane (female)", 7325496, "161d4cc6b023d20207220d3687e42d41847c1f823956062646b0c9e22705805e"),
+    ("mary", "Mary (female)", 5949240, "148e07e6297293af34ea09bcbe2039eb703060c6650122f7de1dd116d4a94226"),
+    ("vera", "Vera (female)", 6686520, "8f802122e2970eb3ae7f193ba3b6604f8da3cc4d59f932e5b30a6fae995dfdeb"),
+    ("caro_davy", "Caro (female)", 5064504, "1c6ad7eb3746121912edda71d26e411f4a3150c0080c07147bccf07e84765df2"),
+    ("cosette", "Cosette (female)", 6244152, "16e51cd604da0e426ac417efe38e853f0d10caa31f6c1f0e94e1c58f302be98d"),
+    ("charles", "Charles (male)", 6195000, "26654297467c0a3541a37c8e64be9cbad7a78d86bc8f8b51e58874e7eecfd800"),
+    ("george", "George (male)", 5900088, "8e37c8fd8839aab501bdc0c30c8e4d37996e62fb66c063d3e54c80c98b4b6ea5"),
+    ("michael", "Michael (male)", 7128888, "07b19d1897d626a8456a9c58e76461bb8d21289f42b594b9c05ec7b4091cb8b2"),
+    ("paul", "Paul (male)", 6833976, "08c2e7e31b232866c124c312af8e34daf35e867782b2cd5271fde4b4b3c79002"),
+    ("javert", "Javert (male)", 6145848, "1c8cb25be8928811ab7632a0a915f88ef52d05447352ac5d9fee679b62715224"),
+    ("marius", "Marius (male)", 6244152, "9f6cc305d08f6652aa15ff0ac17c216bcd17a3fe50432afc0bcab6cd4573cbdd"),
+    ("jean", "Jean (male)", 6096696, "9ee74e7ec6b7b41c4d4b143817c8270aeccfd959187045456eea677aced507d7"),
+    ("bill_boerst", "Bill (male)", 6539064, "955d3ddd5455ecde43fbf92bbb48d90a6c50ddce4cacd369cb20dab002abaa0c"),
+    ("peter_yearsley", "Peter (male)", 3639088, "dbbaf9f0f8f352ca95d7817d49343c5af7d1fc76855e9be8ab7bda398d78fcaf"),
+    ("stuart_bell", "Stuart (male)", 5064504, "5a6ce1b11af8d644e81f0daae1a77b463316abd565468cb7424bd28172cd77e7"),
+]
+POCKET_PT_MODEL = (219029196, "28e20f32515ba8bd0eaec69671f11f8921414fcdc375aa072fa09f46cc1057c5")
+
+
+def _pocket_kyutai_files(folder, model, tokenizer, voices):
+    """The files of one of Kyutai's other-language Pocket TTS models: model, tokenizer, the voices' states."""
+    return hf_files(*_PK_LANG, [
+        ("pocket-tts/%s/model.safetensors" % folder, "languages/%s/model.safetensors" % folder) + model,
+        ("pocket-tts/%s/tokenizer.json" % folder, "languages/%s/tokenizer.json" % folder) + tokenizer] + [
+        ("pocket-tts/%s/embeddings/%s.safetensors" % (folder, v), "languages/%s/embeddings/%s.safetensors" % (folder, v),
+         size, sha) for v, _label, size, sha in voices])
+
+
+POCKET_DE_FILES = _pocket_kyutai_files("german", POCKET_DE_MODEL, (
+    245966, "2d77849811e3d1b6ae80e5b11b203f57e1847901104d8a0573b34f46f8dddb53"), POCKET_DE_VOICE_FILES)
+POCKET_PT_FILES = _pocket_kyutai_files("portuguese", POCKET_PT_MODEL, (
+    247014, "b33e269f7f042a763080d71ba087d74d2f6759674b238a723c028e436b1a25ab"), POCKET_PT_VOICE_FILES)
+# (id, label): the Qwen3-TTS speaker each was recorded with speaking Russian (models\pocket-voices\ru\<id>.wav)
+POCKET_RU_VOICES = [("vivian", "Vivian (female)"), ("serena", "Serena (female)"), ("sohee", "Sohee (female)"),
+                    ("ryan", "Ryan (male)"), ("aiden", "Aiden (male)"), ("uncle_fu", "Uncle Fu (male)")]
+_PK_RU = ("ArtShtorm/Shtorm-PocketTTS-RU", "33f6c328d62c4da5c1227bbe081e89b574a6183a")
+POCKET_RU_FILES = hf_files(*_PK_RU, [
+    ("pocket-tts/russian/config.yaml", "config.yaml", 1219,           # (its config; it names the files below)
+     "846a765376d4482997950a8493b30dfd6a54ccfd1ac8831ae23e674469781ff2"),
+    ("pocket-tts/russian/model_fast.safetensors", "model_fast.safetensors", 438033312,
+     "de8ad576d3d549372a34b40df03d6e6b8f668e857dac32f61934e9c5c1da8d52"),
+    ("pocket-tts/russian/tokenizer.model", "tokenizer.model", 316834,
+     "95d0b8e61951408c7744e09fb5b87ff8e318612b0c8168cc593ea0a812f34f81")])
+POCKET_LANG_FILES = {"it": POCKET_IT_FILES, "ja": POCKET_JA_FILES, "de": POCKET_DE_FILES, "pt": POCKET_PT_FILES,
+                     "ru": POCKET_RU_FILES}
 POCKET_ALL_VOICES = (POCKET_VOICES + [("it/" + v, label, "it") for v, label, _size, _sha in POCKET_IT_VOICE_FILES]
-                     + [("ja/" + v, label, "ja") for v, label, _size, _sha in POCKET_JA_VOICE_FILES])
+                     + [("ja/" + v, label, "ja") for v, label, _size, _sha in POCKET_JA_VOICE_FILES]
+                     + [("de/" + v, label, "de") for v, label, _size, _sha in POCKET_DE_VOICE_FILES]
+                     + [("pt/" + v, label, "pt") for v, label, _size, _sha in POCKET_PT_VOICE_FILES]
+                     + [("ru/" + v, label, "ru") for v, label in POCKET_RU_VOICES])
 
 _Q06 = ("Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice", "85e237c12c027371202489a0ec509ded67b5e4b5")
 _Q17 = ("Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice", "0c0e3051f131929182e2c023b9537f8b1c68adfe")
@@ -818,7 +910,9 @@ KOKORO_GAIN = {"if_sara": 0.5}
 DEFAULT_VOICE = "af_heart"
 
 MAX_CHAT_CHARS = 200          # Roblox's own chat limit
-CAPTURE_TIMEOUT = 90          # seconds, same as the original app
+CAPTURE_TIMEOUT = 90          # seconds, same as the original app (RPTTS 0.9.2 phase 3: since the last key, not
+#                               since "/": a long roleplay message is no longer dropped while it is being typed)
+DRAFT_KEEP_S = 600            # RPTTS 0.9.2 phase 3: how long a draft on hold (the chat box lost the keyboard) is kept
 LEAD_SILENCE = 0.15           # seconds of silence before the voice
 TAIL_SILENCE = 0.35           # seconds of silence after the voice
 MAX_LOAD_WAIT_S = 120        # RPTTS 0.9.1: a message waits this long for a model to load, then it is skipped
@@ -836,12 +930,14 @@ DEFAULTS = {
     "speed": 100,
     "volume": 100,
     "output_pitch": 0,         # RPTTS 0.9.2: Voice Options > Output pitch, semitones -12..12 (0 = off: not processed)
+    "audio_filters": rtts_filters.defaults(),   # RPTTS 0.9.2 phase 2: the Filters tab ({key: {on, amount 1-100}})
     "key": "/",
     "only_roblox": True,
     "speakers": True,
     "interrupt": False,        # a new chat message stops the one that is playing
     "slash_typed": False,
     "skip_emojis": False,
+    "skip_actions": False,     # RPTTS 0.9.2 phase 3: don't speak roleplay actions (*like this*)
     "auto_update": False,      # install new versions without asking (Settings > About and updates)
     "update_check": True,      # RPTTS: ask GitHub for a newer release when the installed app starts (installer tick
                                # or Settings > About and updates; never from source)
@@ -852,6 +948,7 @@ DEFAULTS = {
     "topmost": False,
     "start_key": "f6",         # Start / Stop hotkeys (pynput key names), set in Settings > Keybinds
     "stop_key": "f7",
+    "translate_key": "",       # RPTTS 0.9.2 phase 3: ticks / unticks Translate my speech ("" = no key)
     # Character voice (RVC, custom build): the imported voice ("" = off) and how it is applied
     "rvc_voice": "",
     "rvc_pitch": 0,            # semitones, -24..24
@@ -1981,6 +2078,21 @@ def strip_emojis(text):
     return re.sub(r"\s+", " ", "".join(out)).strip()
 
 
+# RPTTS 0.9.2 phase 3: a roleplay action, "*adjusts her mask*": paired asterisks around anything but asterisks
+# ("**bold**" included); an unpaired asterisk stays
+RP_ACTION = re.compile(r"\*+[^*]*\*+")
+
+
+def strip_actions(text):
+    """Leave out roleplay actions (text between paired asterisks), then tidy the spaces and the punctuation an action
+    leaves behind: "*nods*, sure." -> "sure.", "Hi *waves* ." -> "Hi.". Text without an asterisk is returned as it is."""
+    if "*" not in text:
+        return text
+    out = re.sub(r"\s+", " ", RP_ACTION.sub(" ", text)).strip()
+    out = re.sub(r"\s+([,.!?;:])", r"\1", out)
+    return re.sub(r"^[,;:]+\s*", "", out)
+
+
 def parse_chat_key(text):
     """Turn what the user typed into ('char', 'x') or ('key', Key.xxx); None if unknown."""
     t = (text or "").strip()
@@ -2823,7 +2935,7 @@ class WorkerEngine(Engine):
 
     def __init__(self, entry, status, cancelled, voice=""):
         self.entry = entry
-        self.model_lang = model_language(entry, voice)   # RPTTS 0.9.1: Pocket TTS's Italian / Japanese model ("": main)
+        self.model_lang = model_language(entry, voice)   # RPTTS 0.9.1: Pocket TTS's other-language model ("": main)
         self.model_voice = voice if self.model_lang else ""   # (its warm-up prepares that voice)
         self.closed = False
         self.ratio = 2.0              # seconds of speech made per second (updated every message)
@@ -3416,7 +3528,8 @@ def branded(text):
     return re.sub(r"\bRTTS\b", APP_TITLE, tr(text))
 
 
-INFO_TABS = {"translation": 1, "setup": 2, "about": 3, "whats-new": 4}
+INFO_TABS = {"translation": 1, "setup": 2, "about": 3, "whats-new": 4, "help-support": 5}
+MONITOR_CHECKBOX_LABEL = "Also play the voice on my speakers"
 
 
 class App:
@@ -3497,12 +3610,17 @@ class App:
         self.cap_started = 0.0
         self.cap_pos = 0                   # cursor position inside cap_buf
         self.cap_sel = False               # True after Ctrl+A (everything selected)
+        # RPTTS 0.9.2 phase 3: a draft on hold (the chat box lost the keyboard: a click, another window) until the chat
+        # key carries on with it; cap_last = the last key typed into it (the timeouts count from there)
+        self.cap_held = False
+        self.cap_last = 0.0
 
         self.audio_lock = threading.Lock()
         self._streams = 0                  # number of open output streams
 
         # Start / Stop hotkeys, and which one is waiting for a new key in Settings > Keybinds (None = neither)
         self.hotkeys = {w: keyboard.Key[n] for w, n in DEFAULT_HOTKEYS.items()}
+        self.hotkeys["translate"] = None   # RPTTS 0.9.2 phase 3: Translate my speech on / off (None = no key)
         self.binding = None
         self.bind_btns = {}
         self.v_bind = {}
@@ -3511,7 +3629,7 @@ class App:
 
         # Settings mirrored for the listener thread (plain values, replaced atomically)
         self.snap = {"keyspec": ("char", "/"), "only": True, "slash": False,
-                     "start": self.hotkeys["start"], "stop": self.hotkeys["stop"]}
+                     "start": self.hotkeys["start"], "stop": self.hotkeys["stop"], "translate": None}
         self.recent = []
 
         self.settings_win = None
@@ -3592,6 +3710,7 @@ class App:
         self.v_interrupt = tk.BooleanVar(value=False)
         self.v_slash = tk.BooleanVar(value=False)
         self.v_emoji = tk.BooleanVar(value=False)
+        self.v_actions = tk.BooleanVar(value=False)   # RPTTS 0.9.2 phase 3: don't speak *roleplay actions*
         self.v_auto = tk.BooleanVar(value=False)
         self.v_check = tk.BooleanVar(value=True)     # RPTTS: check GitHub for a new release when it starts
         self.v_stats = tk.BooleanVar(value=False)
@@ -3657,12 +3776,13 @@ class App:
             self.guide_menu.add_command(label=tr(label), command=action)
         if CUSTOM_BUILD:
             self.guide_menu.insert_command(0, label=tr("What's New"), command=lambda: self.open_info("whats-new"))
+            self.guide_menu.add_command(label=tr("Help & Support"), command=lambda: self.open_info("help-support"))
 
         self.pages = nb = ttk.Notebook(outer)
         nb.grid(row=1, column=0, sticky="nsew")
-        voice, character, audio, recent = [ttk.Frame(nb, padding=(0, 14, 0, 6)) for _ in range(4)]
-        for page, title in ((voice, "Voice"), (character, "Character voices"), (audio, "Audio & chat"),
-                            (recent, "Recent Messages")):
+        voice, character, filters, audio, recent = [ttk.Frame(nb, padding=(0, 14, 0, 6)) for _ in range(5)]
+        for page, title in ((voice, "Voice"), (character, "Character voices"), (filters, "Filters"),
+                            (audio, "Audio & chat"), (recent, "Recent Messages")):
             nb.add(page, text=tr(title))
             page.columnconfigure(0, weight=1)
         nb.enable_traversal()
@@ -3815,7 +3935,8 @@ class App:
             self.cb_tone.pack(side="left")
             ttk.Label(tf, textvariable=self.v_tone_note, style="Hint.TLabel").pack(side="left", padx=(8, 0))
             self.cb_tone.bind("<<ComboboxSelected>>", lambda e: self.on_tone_change())
-        self.sliders = [sl_speed, sl_volume, sl_out_pitch] + self.char_sliders   # recoloured by apply_theme
+        self.build_filters_tab(filters)
+        self.sliders = [sl_speed, sl_volume, sl_out_pitch] + self.char_sliders + self.filter_sliders   # (apply_theme)
 
         # Chat options
         g3 = ttk.LabelFrame(audio, text=tr("Chat Options"), padding=(10, 6))
@@ -3829,7 +3950,7 @@ class App:
         ttk.Checkbutton(g3, text=tr("Only work while Roblox is the active window"),
                         variable=self.v_only, command=self.sync_snap).grid(
             row=1, column=0, columnspan=3, sticky="w", pady=(6, 0))
-        ttk.Checkbutton(g3, text=tr("Also play the voice on my speakers"),
+        ttk.Checkbutton(g3, text=tr(MONITOR_CHECKBOX_LABEL),
                         variable=self.v_mon).grid(row=2, column=0, columnspan=3, sticky="w", pady=(2, 0))
         ttk.Checkbutton(g3, text=tr("A new message stops the one that is playing"),
                         variable=self.v_interrupt).grid(row=3, column=0, columnspan=3, sticky="w", pady=(2, 0))
@@ -4045,6 +4166,11 @@ class App:
         ttk.Label(g3, text=tr("Emojis are left out instead of being read out. A message that is only emojis "
                               "isn't spoken."), wraplength=wl(380), justify="left").grid(row=4, column=0, sticky="w",
                                                                                          pady=(2, 0))
+        ttk.Checkbutton(g3, text=tr("Don't speak roleplay actions (*like this*)"), variable=self.v_actions,
+                        command=self.save_ui_prefs).grid(row=5, column=0, sticky="w", pady=(10, 0))
+        ttk.Label(g3, text=tr("Text between asterisks is left out of speech and translation; the chat message itself "
+                              "stays as you typed it. A message that is only actions isn't spoken."),
+                  wraplength=wl(380), justify="left").grid(row=6, column=0, sticky="w", pady=(2, 0))
 
         gr = ttk.LabelFrame(characters, text=tr("Character voices (RVC)"), padding=(10, 6))
         gr.grid(row=0, column=0, sticky="ew", pady=(0, 6))
@@ -4272,9 +4398,52 @@ class App:
                   text=branded("Click Change, then press the key you want (Esc cancels). These keys work in every "
                           "program, even while RTTS is in the background, and the program you're in still "
                           "gets the key too.")).grid(row=2, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        # RPTTS 0.9.2 phase 3: an optional key for Translate my speech
+        gt = ttk.LabelFrame(tab, text=tr("Translation"), padding=(10, 6))
+        gt.grid(row=1, column=0, sticky="ew", pady=(0, 6))
+        ttk.Label(gt, text=tr("Translate my speech on / off:")).grid(row=0, column=0, sticky="w", pady=2)
+        v = self.v_bind["translate"] = tk.StringVar(value=self.hotkey_text("translate"))
+        ttk.Label(gt, textvariable=v, width=16).grid(row=0, column=1, sticky="w", padx=(8, 8))
+        b = self.bind_btns["translate"] = ttk.Button(gt, text=tr("Change..."),
+                                                     command=lambda: self.begin_bind("translate"))
+        b.grid(row=0, column=2, pady=2)
+        ttk.Button(gt, text=tr("Clear"), command=self.clear_translate_key).grid(row=0, column=3, padx=(6, 0), pady=2)
+        ttk.Label(gt, wraplength=self.wrap_px(380), justify="left", style="Hint.TLabel",
+                  text=tr("Ticks or unticks Translate my speech, also while you play. The next message you send "
+                          "uses the new setting.")).grid(row=1, column=0, columnspan=4, sticky="w", pady=(6, 0))
         ttk.Label(tab, wraplength=self.wrap_px(400), justify="left",
                   text=tr("The chat key is set in the main window, under Chat Options.")).grid(
-            row=1, column=0, sticky="w", pady=(0, 6))
+            row=2, column=0, sticky="w", pady=(0, 6))
+
+    def hotkey_text(self, which):
+        k = self.hotkeys.get(which)
+        return key_display(k) if k is not None else tr("Not set")
+
+    def clear_translate_key(self):
+        """RPTTS 0.9.2 phase 3: no Translate key."""
+        if self.binding == "translate":
+            self.end_bind()
+        self.hotkeys["translate"] = None
+        if "translate" in self.v_bind:
+            self.v_bind["translate"].set(self.hotkey_text("translate"))
+        self.sync_snap()
+        self.save_ui_prefs()
+
+    def toggle_translation_key(self):
+        """RPTTS 0.9.2 phase 3: the Translate key ticks / unticks Translate my speech (Tk thread). It is pressed during
+        play, so it never opens a window: a language whose model isn't installed yet is only named in the status bar."""
+        if self.closing:
+            return
+        on = not self.v_translate.get()
+        if on:
+            mid = rtts_translate.model_for(self.translation_target())
+            if mid and not rtts_translate.installed(MODEL_DIR, mid):
+                self.set_status(tr("Translation isn't set up for that language yet: tick Translate my speech in "
+                                   "RPTTS once to download it"))
+                return
+        self.v_translate.set(on)
+        self.on_translate_toggle()
+        self.set_status(tr("Translate my speech: on") if on else tr("Translate my speech: off"))
 
     def begin_bind(self, which):
         """Wait for the next key press to become the Start or Stop key (clicking Change again cancels)."""
@@ -4300,9 +4469,15 @@ class App:
         win = self.settings_win
         if win is None or not win.winfo_exists() or key == keyboard.Key.esc:
             return
-        other = "stop" if which == "start" else "start"
         name = hotkey_name(key)
         shown = key_display(key)
+        if name is None and which == "translate":
+            messagebox.showwarning(
+                APP_TITLE,
+                tr("%s can't be used as the Translate key.\n\nIt works in every program, so a key you type, move or "
+                   "edit chat with would keep switching translation.\n\nPick a key like F1-F12, Insert or Pause.")
+                % shown, parent=win)
+            return
         if name is None:
             messagebox.showwarning(
                 APP_TITLE,
@@ -4312,7 +4487,8 @@ class App:
             return
         if key == self.hotkeys[which]:
             return
-        if key == self.hotkeys[other]:
+        other = next((o for o, k in self.hotkeys.items() if o != which and k is not None and k == key), None)
+        if other is not None:
             messagebox.showwarning(APP_TITLE, tr("%s is already your %s key.") % (shown, tr(other.capitalize())), parent=win)
             return
         if self.snap["keyspec"] == ("key", key):
@@ -4329,7 +4505,7 @@ class App:
         self.hotkeys[which] = key
         self.v_bind[which].set(shown)
         self.sync_snap()
-        self.update_hotkey_labels()
+        self.update_hotkey_labels()   # (Start / Stop buttons; the Translate key has none)
         self.save_ui_prefs()
         self.refresh_ready_status()
 
@@ -4478,6 +4654,8 @@ class App:
         data["voice_stats"] = bool(self.v_stats.get())
         data["start_key"] = self.hotkeys["start"].name
         data["stop_key"] = self.hotkeys["stop"].name
+        data["translate_key"] = self.translate_key_name()
+        data["skip_actions"] = bool(self.v_actions.get())
         data["rvc_device"] = self.rvc_device
         data["rvc_streaming"] = self.rvc_streaming
         data["diagnostics"] = self.diag_saved
@@ -4498,6 +4676,73 @@ class App:
     def out_pitch(self):
         """Return the pitch in semitones for playback, settings and profiles."""
         return rtts_pitch.slider_to_semitones(self.v_out_pitch.get())
+
+    # ---------------- RPTTS 0.9.2 phase 2: the Filters tab (rtts_filters) ----------------
+    FILTER_HINTS = {"gasmask": "Muffled and enclosed, as if through a respirator.",
+                    "robot": "Metallic, synthetic and mechanical.",
+                    "glitch": "Stutters, dropouts and digital crackle now and then.",
+                    "double": "A second, lower voice speaks along with yours."}
+
+    def build_filters_tab(self, page):
+        self.v_filters = {k: (tk.BooleanVar(value=False), tk.DoubleVar(value=rtts_filters.AMOUNT_DEFAULT),
+                              tk.StringVar(value=str(rtts_filters.AMOUNT_DEFAULT))) for k in rtts_filters.KEYS}
+        self.filter_sliders = []
+        ttk.Label(page, text=tr("Add effects to the finished voice"), style="Title.TLabel").grid(
+            row=0, column=0, sticky="w")
+        ttk.Label(page, style="Hint.TLabel", wraplength=self.wrap_px(630), text=tr(
+            "Tick any filters to combine them; Amount sets how strong each one is. They work with every voice "
+            "engine and character voice, after Output pitch, and are saved with your settings and profiles."
+        )).grid(row=1, column=0, sticky="w", pady=(2, 8))
+        box = ttk.LabelFrame(page, text=tr("Filters"), padding=(10, 6))
+        box.grid(row=2, column=0, sticky="ew")
+        box.columnconfigure(2, weight=1)
+        for i, (key, label) in enumerate(rtts_filters.FILTERS):
+            on, amount, txt = self.v_filters[key]
+            ttk.Checkbutton(box, text=tr(label), variable=on, command=self.on_filter_change).grid(
+                row=2 * i, column=0, sticky="w", pady=(4 if i else 0, 0))
+            ttk.Label(box, text=tr("Amount")).grid(row=2 * i, column=1, sticky="e", padx=(16, 0))
+            sl = FlatSlider(box, rtts_filters.AMOUNT_MIN, rtts_filters.AMOUNT_MAX, amount, self.on_filter_change)
+            sl.grid(row=2 * i, column=2, sticky="ew", padx=8)
+            sl.bind("<Double-Button-1>", lambda e, s=sl: s._key_to(rtts_filters.AMOUNT_DEFAULT))
+            ttk.Label(box, textvariable=txt, width=4).grid(row=2 * i, column=3, sticky="w")
+            ttk.Label(box, text=tr(self.FILTER_HINTS[key]), style="Hint.TLabel").grid(
+                row=2 * i + 1, column=0, columnspan=4, sticky="w")
+            self.filter_sliders.append(sl)
+        foot = ttk.Frame(page)
+        foot.grid(row=3, column=0, sticky="ew", pady=(8, 0))
+        foot.columnconfigure(0, weight=1)
+        ttk.Label(foot, style="Hint.TLabel", wraplength=self.wrap_px(500), text=tr(
+            "Combined filters always run in this order: Double Voice, Robotic, Glitch, then Gas Mask. "
+            "Use Speak below to hear them.")).grid(row=0, column=0, sticky="w")
+        ttk.Button(foot, text=tr("All off"), command=lambda: self.set_filters(None)).grid(row=0, column=1, sticky="e")
+
+    def on_filter_change(self, *_):
+        for on, amount, txt in self.v_filters.values():
+            txt.set(str(int(round(amount.get()))))
+
+    def filter_settings(self):
+        """{key: {"on": bool, "amount": 1-100}} for settings and profiles."""
+        if not hasattr(self, "v_filters"):
+            return rtts_filters.defaults()
+        return rtts_filters.normalize({k: {"on": on.get(), "amount": amount.get()}
+                                       for k, (on, amount, _txt) in self.v_filters.items()})
+
+    def set_filters(self, cfg):
+        """Show a saved filter setting (None = all off, amounts kept)."""
+        if not hasattr(self, "v_filters"):
+            return
+        if cfg is None:
+            for on, _amount, _txt in self.v_filters.values():
+                on.set(False)
+        else:
+            for k, v in rtts_filters.normalize(cfg).items():
+                self.v_filters[k][0].set(v["on"])
+                self.v_filters[k][1].set(v["amount"])
+        self.on_filter_change()
+
+    def filters_for_job(self):
+        """The message's filters ({key: amount 0-1}), or None when none is on (the audio isn't processed)."""
+        return rtts_filters.for_message(self.filter_settings())
 
     # ---------------- posting to the Tk thread ----------------
     def post(self, fn, *args):
@@ -4923,7 +5168,8 @@ class App:
         self.snap = {"keyspec": spec, "only": bool(self.v_only.get()),
                      "slash": bool(self.v_slash.get()),
                      "chat_scan": US_SCAN_CODES.get(spec[1].lower()) if spec[0] == "char" else None,
-                     "start": self.hotkeys["start"], "stop": self.hotkeys["stop"]}
+                     "start": self.hotkeys["start"], "stop": self.hotkeys["stop"],
+                     "translate": self.hotkeys.get("translate")}
 
     # ---------------- settings ----------------
     def load_settings(self):
@@ -4947,6 +5193,7 @@ class App:
         self.v_speed.set(min(160, max(60, self._int(d.get("speed"), 100))))
         self.v_volume.set(min(100, max(0, self._int(d.get("volume"), 100))))
         self.v_out_pitch.set(rtts_pitch.semitones_to_slider(d.get("output_pitch")))
+        self.set_filters(d.get("audio_filters"))
         self.hotkeys = self.load_hotkeys(d)
         self.update_hotkey_labels()
         key = str(d.get("key") or "/")
@@ -4957,6 +5204,7 @@ class App:
         self.v_interrupt.set(bool(d.get("interrupt", False)))
         self.v_slash.set(bool(d.get("slash_typed", False)))
         self.v_emoji.set(bool(d.get("skip_emojis", False)))
+        self.v_actions.set(bool(d.get("skip_actions", False)))
         self.v_auto.set(bool(d.get("auto_update", False)))
         self.v_check.set(bool(d.get("update_check", True)))
         self.v_stats.set(bool(d.get("voice_stats", False)) and not CUSTOM_BUILD)  # RPTTS never sends stats
@@ -5004,7 +5252,14 @@ class App:
             keys[which] = k if hotkey_name(k) else keyboard.Key[default]
         if keys["start"] == keys["stop"]:
             keys = {w: keyboard.Key[n] for w, n in DEFAULT_HOTKEYS.items()}
+        # RPTTS 0.9.2 phase 3: the Translate key is optional ("" = none); unusable or taken = none
+        t = keyboard.Key.__members__.get(str(d.get("translate_key") or "").lower())
+        keys["translate"] = t if hotkey_name(t) and t not in (keys["start"], keys["stop"]) else None
         return keys
+
+    def translate_key_name(self):
+        k = self.hotkeys.get("translate")
+        return k.name if k is not None else ""
 
     @staticmethod
     def _int(v, default):
@@ -5023,6 +5278,7 @@ class App:
             "speed": round(self.v_speed.get()),
             "volume": round(self.v_volume.get()),
             "output_pitch": self.out_pitch(),
+            "audio_filters": self.filter_settings(),
             "key": self.v_key.get().strip(),
             "only_roblox": bool(self.v_only.get()),
             "speakers": bool(self.v_mon.get()),
@@ -5038,6 +5294,8 @@ class App:
             "topmost": bool(self.v_top.get()),
             "start_key": self.hotkeys["start"].name,
             "stop_key": self.hotkeys["stop"].name,
+            "translate_key": self.translate_key_name(),
+            "skip_actions": bool(self.v_actions.get()),
             "rvc_voice": self.char_id(),
             "rvc_pitch": round(self.v_pitch.get()),
             "rvc_index": round(self.v_index.get()),
@@ -5075,6 +5333,7 @@ class App:
         d["voice_stats"] = bool(self.v_stats.get())
         d["start_key"] = self.hotkeys["start"].name   # keybinds are chosen in Settings too
         d["stop_key"] = self.hotkeys["stop"].name
+        d["translate_key"] = self.translate_key_name()
         d["rvc_voice"] = self.char_id()               # keep the loaded character (pitch / index go back to default)
         d["rvc_device"] = self.rvc_device
         d["rvc_streaming"] = self.rvc_streaming       # chosen in Settings too
@@ -5718,7 +5977,7 @@ class App:
                 "protect": round(self.rvc_protect * 100), "speed": round(self.v_speed.get()),
                 "model": self.current_entry()["id"], "voice": self.voice_id(), "language": self.language(),
                 "translate": bool(self.v_translate.get()), "translate_to": self.tr_target_key(),
-                "tone": self.tone_key(), "output_pitch": self.out_pitch()}
+                "tone": self.tone_key(), "output_pitch": self.out_pitch(), "audio_filters": self.filter_settings()}
 
     def save_profile(self):
         """Save the character voice, pitch, index strength, speed and base voice under a name."""
@@ -5775,6 +6034,8 @@ class App:
         self.v_speed.set(min(160, max(60, self._int(p.get("speed"), 100))))
         if "output_pitch" in p:                # (RPTTS 0.9.2; older profiles leave it as it is)
             self.v_out_pitch.set(rtts_pitch.semitones_to_slider(p.get("output_pitch")))
+        if "audio_filters" in p:               # (RPTTS 0.9.2 phase 2; older profiles leave the filters as they are)
+            self.set_filters(p.get("audio_filters"))
         self.on_slider()
         self.v_pitch.set(min(24, max(-24, self._int(p.get("pitch"), 0))))
         self.v_index.set(min(100, max(0, self._int(p.get("index"), 75))))
@@ -5826,6 +6087,7 @@ class App:
                 "character": self.char_id() or None, "preset": self.perf_preset, "rvc_streaming": self.rvc_streaming,
                 "interrupt": bool(self.v_interrupt.get()), "speed": round(self.v_speed.get()),
                 "output_pitch": self.out_pitch() if hasattr(self, "v_out_pitch") else 0,
+                "filters": rtts_filters.describe(self.filters_for_job()) if hasattr(self, "v_filters") else "",
                 "speakers_too": bool(self.v_mon.get()), "lead_s": LEAD_SILENCE, "tail_s": TAIL_SILENCE,
                 "translate": bool(self.v_translate.get()) if hasattr(self, "v_translate") else False,
                 "translate_to": self.tr_target_key() if hasattr(self, "v_tr_target") else None,
@@ -6320,6 +6582,11 @@ class App:
         text = (text or "").strip()
         if self.v_emoji.get():
             text = strip_emojis(text)
+        if self.v_actions.get() and "*" in text:      # RPTTS 0.9.2 phase 3: before translation, so never translated
+            text = strip_actions(text)
+            if not any(c.isalnum() for c in text) and not rtts_translate.TAG.search(text):
+                self.set_status(tr("Only roleplay actions - nothing to speak"))
+                return
         if not text:
             return
         if self.engine is None and not self.loading:
@@ -6359,6 +6626,7 @@ class App:
             "preset": self.perf_preset,
             "tone": self.tone_for_job(),       # RTTS Custom (session 7): the speaking tone, or None (never in the text)
             "pitch": self.out_pitch(),         # RPTTS 0.9.2: Output pitch in semitones (0 = not processed)
+            "filters": self.filters_for_job(),  # RPTTS 0.9.2 phase 2: {key: amount 0-1}, None = none on (not processed)
         }
         if not job["devices"]:
             self.set_status(tr("No audio output device selected"))
@@ -6444,6 +6712,9 @@ class App:
             whats_new = ttk.Frame(nb, padding=(8, 8, 8, 4))
             nb.add(whats_new, text=tr("What's New"))
             self.build_whats_new_tab(whats_new)
+            help_tab = ttk.Frame(nb, padding=16)
+            nb.add(help_tab, text=tr("Help & Support"))
+            self.build_help_support_tab(help_tab)
 
         outer.rowconfigure(2, weight=1)
         top = ttk.Frame(outer)
@@ -6538,15 +6809,19 @@ class App:
         ("head", "Languages"),
         ("text", "English to Japanese (日本語): FuguMT. English to Mandarin Chinese (中文, simplified characters): "
                  "OPUS-MT. English to Polish (Polski): OPUS-MT. English to Italian (Italiano): OPUS-MT. English to "
-                 "Portuguese (Português, Brazilian): OPUS-MT. English to Russian (Русский): OPUS-MT. \"Into: Same "
-                 "as the voice\" translates into the language picked under Language, as before: English is spoken as "
-                 "typed, and the languages there that have no translator yet are spoken as typed (RTTS says so). "
-                 "Japanese is spoken natively by the Qwen3-TTS models, Pocket TTS and Kokoro; Mandarin by Qwen3-TTS, "
-                 "Kokoro, Piper (Huayan) or eSpeak; Italian by Qwen3-TTS, Pocket TTS, Kokoro, Piper (Serena) or "
-                 "eSpeak; Portuguese by Qwen3-TTS, Kokoro, Piper (Faber) or eSpeak; Russian by Qwen3-TTS, Piper "
-                 "(Irina, Ruslan) or eSpeak (Kokoro's voices read it with eSpeak's Russian pronunciation, "
-                 "experimental); Polish by eSpeak only. Kokoro's Japanese and Mandarin need a one-time setup (Info & "
-                 "guides > Voice engines on this PC)."),
+                 "Portuguese (Português, Brazilian): OPUS-MT. English to Russian (Русский): OPUS-MT. English to "
+                 "German (Deutsch): OPUS-MT. English to Arabic (العربية, Modern Standard Arabic): OPUS-MT. \"Into: "
+                 "Same as the voice\" translates into the language picked under Language, as before: English is "
+                 "spoken as typed, and the languages there that have no translator yet are spoken as typed (RTTS says "
+                 "so). Japanese is spoken natively by the Qwen3-TTS models, Pocket TTS and Kokoro; Mandarin by "
+                 "Qwen3-TTS, Kokoro, Piper (Huayan) or eSpeak; Italian by Qwen3-TTS, Pocket TTS, Kokoro, Piper "
+                 "(Serena) or eSpeak; Portuguese by Qwen3-TTS, Pocket TTS, Kokoro, Piper (Faber) or eSpeak; Russian "
+                 "by Qwen3-TTS, Pocket TTS, Piper (Irina, Ruslan) or eSpeak (Kokoro's voices read it with eSpeak's "
+                 "Russian pronunciation, experimental); German by Qwen3-TTS, Pocket TTS, Piper (Thorsten) or eSpeak; "
+                 "Arabic by Piper (Kareem) only; Polish by eSpeak only. Kokoro's Japanese and Mandarin need a one-time "
+                 "setup (Info & guides > Voice engines on this PC). Pocket TTS's German, Portuguese and Russian voices "
+                 "are listed under Language and download their model (about 360 / 360 / 440 MB) the first time one "
+                 "is picked."),
         ("head", "Translation and language conditioning"),
         ("text", "Picking a language without translation only changes how the voice speaks: Qwen3-TTS reads your "
                  "English words with that language's accent and rhythm (language conditioning). With translation "
@@ -6619,6 +6894,33 @@ class App:
             ttk.Button(links, text=tr(text), command=lambda t=target: webbrowser.open(t)).pack(
                 side="left", padx=(0, 6))
 
+    def build_help_support_tab(self, tab):
+        wrap = self.wrap_px(450)
+        ttk.Label(tab, text=tr("Audio Troubleshooting"), style="Title.TLabel").pack(anchor="w")
+        ttk.Label(tab, text=tr('If you cannot hear your own generated speech despite verifying your input and output '
+                              'devices and enabling "%s", we recommend restarting your PC. This may resolve certain '
+                              'audio routing issues.') % tr(MONITOR_CHECKBOX_LABEL),
+                  wraplength=wrap, justify="left").pack(anchor="w", pady=(3, 0))
+
+        ttk.Label(tab, text=tr("Community Support"), style="Title.TLabel").pack(anchor="w", pady=(14, 3))
+        ttk.Label(tab, text=tr("Need additional help? Join the official RPTTS Discord server for technical support, "
+                              "bug reporting, feature suggestions and development updates."),
+                  wraplength=wrap, justify="left").pack(anchor="w")
+        ttk.Button(tab, text=tr("Join the Official Discord"),
+                   command=lambda: webbrowser.open(RPTTS_DISCORD_URL)).pack(anchor="w", pady=(6, 0))
+
+        ttk.Label(tab, text=tr("Support Development"), style="Title.TLabel").pack(anchor="w", pady=(14, 3))
+        ttk.Label(tab, text=tr("RPTTS is free and will remain free. Every feature is available to everyone, "
+                              "without subscriptions or paywalls."),
+                  wraplength=wrap, justify="left").pack(anchor="w")
+        ttk.Label(tab, text=tr("If you enjoy using RPTTS and would like to support its continued development, "
+                              "voluntary contributions are greatly appreciated."),
+                  wraplength=wrap, justify="left").pack(anchor="w", pady=(6, 0))
+        ttk.Button(tab, text=tr("Support on Ko-fi"),
+                   command=lambda: webbrowser.open(RPTTS_KOFI_URL)).pack(anchor="w", pady=(6, 0))
+        ttk.Label(tab, text=tr("Entirely optional. Thank you for using RPTTS!"), style="Hint.TLabel",
+                  wraplength=wrap, justify="left").pack(anchor="w", pady=(6, 0))
+
     def build_translation_tab(self, tab):
         tab.rowconfigure(0, weight=1)
         tab.columnconfigure(0, weight=1)
@@ -6646,7 +6948,7 @@ class App:
     # ---------------- RTTS Custom: the translation dictionary ----------------
     DICT_LANG_LABELS = [("all", "All translated languages"), ("ja", "Japanese"), ("zh", "Chinese"),
                         ("pl", "Polish"), ("it", "Italian"), ("pt", "Portuguese"), ("ru", "Russian"),
-                        ("en", "English (as typed)")]
+                        ("de", "German"), ("ar", "Arabic"), ("en", "English (as typed)")]
 
     def open_dictionary(self):
         """Protected words and custom replacements (rtts_translate.Dictionary): add, edit, remove, import, export.
@@ -7028,8 +7330,8 @@ class App:
             if audio is None or job["gen"] != self.gen:
                 return
         # RPTTS 0.9.2: Output pitch, after the character voice and before the volume (nothing at 0 semitones)
-        audio = rtts_pitch.run(rtts_pitch.for_job(job, sr), np.asarray(audio, dtype=np.float32).reshape(-1))
-        rtts_pitch.note(trace, job)
+        audio = rtts_pitch.run(rtts_filters.after_voice(job, sr), np.asarray(audio, dtype=np.float32).reshape(-1))
+        rtts_filters.note(trace, job)
         audio = np.asarray(audio, dtype=np.float32).reshape(-1) * job["volume"]
         np.clip(audio, -1.0, 1.0, out=audio)
         audio = np.concatenate([
@@ -7081,7 +7383,7 @@ class App:
         # RTTS Custom: the speed preset's buffer holds here too (it only did with a character voice): Gaming plays
         # steadier next to a game without a character voice as well
         refill = max(refill, rtts_stream.preset_settings(job.get("preset"), self.char_ratio)["buffer_s"])
-        pitch = rtts_pitch.for_job(job, sr)    # RPTTS 0.9.2: Output pitch (None at 0 semitones: not processed)
+        pitch = rtts_filters.after_voice(job, sr)    # Output pitch, then the filters (None when both are off: not processed)
 
         def send(piece):
             nonlocal play_end
@@ -7147,7 +7449,7 @@ class App:
             send(np.zeros(int(sr * TAIL_SILENCE), dtype=np.float32))
         finally:
             trace.set(refills=refills, made_s=round(made_s, 3), engine_ratio=round(getattr(engine, "ratio", 0) or 0, 3))
-            rtts_pitch.note(trace, job)
+            rtts_filters.note(trace, job)
             for q in feeds:
                 q.put(None)                                            # tells each player there is no more
             if started:
@@ -7326,6 +7628,9 @@ class App:
         if key == snap["stop"]:
             self.post(self.stop_app)
             return
+        if snap.get("translate") is not None and key == snap["translate"]:
+            self.post(self.toggle_translation_key)
+            return
         if not self.running:
             return
 
@@ -7333,17 +7638,32 @@ class App:
             if self.cap_active:
                 self._capture_key(key)
                 return
-            if self._is_chat_key(key) and (not self.snap["only"] or roblox_active()):
+            if self.snap["only"] and not roblox_active():
+                return
+            if self._is_chat_key(key):
+                held = self.cap_held
                 self.cap_active = True
+                self.cap_held = False
                 self.cap_sel = False
                 # If Roblox types the "/" into the box when it opens, mirror that so slash commands
                 # (/e dance, /mute ...) are recognised and not spoken.
                 kind, val = self.snap["keyspec"]
-                self.cap_buf = ["/"] if (self.snap["slash"] and kind == "char" and val == "/") else []
-                self.cap_pos = len(self.cap_buf)
-                self.cap_started = time.time()
-                self.post(self.set_status, tr("Listening to your chat message..."))
+                typed_slash = self.snap["slash"] and kind == "char" and val == "/"
+                if held:        # RPTTS 0.9.2 phase 3: carry on with the draft on hold, the cursor at its end
+                    self.cap_pos = len(self.cap_buf)
+                    if typed_slash:
+                        self._insert("/")
+                else:
+                    self.cap_buf = ["/"] if typed_slash else []
+                    self.cap_pos = len(self.cap_buf)
+                self.cap_started = self.cap_last = time.time()
+                self.post(self.set_status, tr("Listening to your chat message (carrying on with your draft)...")
+                          if held else tr("Listening to your chat message..."))
                 self.post(self.keep_warm, "open")
+            elif self.cap_held and key == keyboard.Key.enter:
+                # Enter with the draft on hold: the chat box was most likely clicked and the message sent from there,
+                # so the draft no longer matches the box. Dropping it never speaks a stale or wrong message.
+                self._end_capture_locked(None, tr("Chat draft dropped (Enter was pressed while it was on hold)"))
 
     def _is_chat_key(self, key):
         kind, val = self.snap["keyspec"]
@@ -7361,8 +7681,9 @@ class App:
     def _capture_key(self, key):
         # caller holds cap_lock
         if self.snap["only"] and not roblox_active():
-            self._end_capture_locked(None)
+            self._hold_capture_locked()     # RPTTS 0.9.2 phase 3: kept for the chat key (was: dropped)
             return
+        self.cap_last = time.time()
         K = keyboard.Key
         if key == K.enter:
             self._end_capture_locked(self._finish_text())
@@ -7476,8 +7797,27 @@ class App:
     def _finish_text(self):
         return "".join(self.cap_buf).strip()
 
+    def _hold_capture_locked(self):
+        """RPTTS 0.9.2 phase 3: the chat box lost the keyboard (a click, another window): keep the draft until the chat
+        key carries on with it (Enter then speaks it once). Nothing typed yet = nothing to keep."""
+        draft = "".join(self.cap_buf).strip()
+        if not draft or draft == "/":
+            self._end_capture_locked(None)
+            return
+        self.cap_active = False
+        self.cap_held = True
+        self.cap_sel = False                # (a selection doesn't survive the box losing the keyboard)
+        self.cap_last = time.time()
+        self.post(self.set_status, tr("Chat message on hold - press the chat key to carry on typing it"))
+
+    def hold_capture(self):
+        with self.cap_lock:
+            if self.cap_active:
+                self._hold_capture_locked()
+
     def _end_capture_locked(self, text, note=None):
         self.cap_active = False
+        self.cap_held = False
         self.cap_buf = []
         self.cap_pos = 0
         self.cap_sel = False
@@ -7490,12 +7830,26 @@ class App:
 
     def cancel_capture(self):
         with self.cap_lock:
-            if self.cap_active:
+            if self.cap_active or self.cap_held:
                 self._end_capture_locked(None)
 
     def on_mouse_click(self, x, y, button, pressed):
         if pressed and self.cap_active:
-            self.cancel_capture()
+            self.hold_capture()             # RPTTS 0.9.2 phase 3: a click puts the draft on hold (was: dropped it)
+
+    def _tick_capture(self, now):
+        """The 250 ms check of chat capture; True while a message is being typed (keeps the engine warm)."""
+        with self.cap_lock:
+            if self.cap_active:
+                if now - self.cap_last > CAPTURE_TIMEOUT:
+                    self._end_capture_locked(None)
+                elif self.snap["only"] and not roblox_active():
+                    self._hold_capture_locked()
+                else:
+                    return True
+            elif self.cap_held and now - self.cap_last > DRAFT_KEEP_S:
+                self._end_capture_locked(None)
+        return False
 
     def watch_window(self):
         """RTTS Custom: if this (the window's) thread stops answering for UI_STALL_DUMP_S seconds, Python's
@@ -7521,15 +7875,7 @@ class App:
         if getattr(self, "stall_log", None) is not False:
             self.watch_window()
         try:
-            typing = False
-            with self.cap_lock:
-                if self.cap_active:
-                    if time.time() - self.cap_started > CAPTURE_TIMEOUT:
-                        self._end_capture_locked(None)
-                    elif self.snap["only"] and not roblox_active():
-                        self._end_capture_locked(None)
-                    else:
-                        typing = True
+            typing = self._tick_capture(time.time())
             if typing:
                 self.keep_warm("typing")
             self.follow_keyboard_layout()

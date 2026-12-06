@@ -8,7 +8,7 @@
     it. Run setup_rvc.ps1 once first (the exe is built with .venv).
 
     Packed: the exe, the workers and their setup scripts, the voices made for RPTTS (models\vocal-fx,
-    chatterbox-voices, qwen3-voices), the README and THIRD_PARTY_LICENSES.txt (the licences of everything in the exe,
+    chatterbox-voices, qwen3-voices, pocket-voices), the README and THIRD_PARTY_LICENSES.txt (the licences of everything in the exe,
     written by installer\third_party_licenses.py). Never packed: downloaded voice models, imported character voices
     (models\rvc_voices) or settings.
 
@@ -32,7 +32,7 @@ if ($fileVersion -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') { Fail "RPTTS_FILE_VERSION
 # what RPTTS.iss packs that isn't in git
 $kernel = "$root\tts_worker\kernels\rtts_w8a16.cp312-win_amd64.pyd"
 if (-not (Test-Path $kernel)) { Fail "The Qwen3-TTS int8 kernel isn't built: run tts_worker\kernels\build_kernels.py with .venv-qwen3tts." }
-foreach ($d in "vocal-fx", "chatterbox-voices", "qwen3-voices") {
+foreach ($d in "vocal-fx", "chatterbox-voices", "qwen3-voices", "pocket-voices") {
     if (-not (Test-Path "$root\models\$d")) { Fail "models\$d (voices made for RPTTS) is missing." }
 }
 # README.html needs markdown-it-py, which the voice engines' environments have
