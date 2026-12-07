@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 
 from rtts_rvc import popen_outside_bundle, set_priority, set_priority_pid
+from rtts_install import setup_pending
 
 PROTOCOL = 2       # 2 (RPTTS 0.9.1): "progress" replies, "etype" in errors; tts_worker and translate_worker match
 START_TIMEOUT = 180            # the first start imports torch and CUDA, which can be slow on a cold disk
@@ -79,7 +80,7 @@ class TTSWorker:
     def missing(self):
         """What this PC lacks to run the worker: "environment" (the engine was never set up), "worker" (RPTTS's own
         files are incomplete) or None."""
-        if not self.python_exe.is_file():
+        if not self.python_exe.is_file() or setup_pending(self.python_exe):
             return "environment"
         if not self.script.is_file():
             return "worker"

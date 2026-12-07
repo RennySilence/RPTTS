@@ -26,8 +26,9 @@ if (-not $iscc) { Fail "Inno Setup 6.7 isn't installed. Install it with: winget 
 $src = Get-Content "$root\RTTS.py" -Raw
 $version = [regex]::Match($src, '(?m)^RPTTS_VERSION\s*=\s*"([^"]+)"').Groups[1].Value
 $fileVersion = [regex]::Match($src, '(?m)^RPTTS_FILE_VERSION\s*=\s*"([^"]+)"').Groups[1].Value
-if ($version -notmatch '^\d+\.\d+\.\d+[A-Z]?$') { Fail "RPTTS_VERSION in RTTS.py should look like 1.2.3 or 1.2.3B (found '$version')." }
+if ($version -notmatch '^\d+\.\d+\.\d+(?:[A-Z]| Hotfix [1-9]\d*)?$') { Fail "RPTTS_VERSION in RTTS.py is invalid (found '$version')." }
 if ($fileVersion -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') { Fail "RPTTS_FILE_VERSION in RTTS.py should look like 1.2.3 or 1.2.3.4 (found '$fileVersion')." }
+$setupName = "RPTTS-Setup-$($version.Replace(' ', '-')).exe"
 
 # what RPTTS.iss packs that isn't in git
 $kernel = "$root\tts_worker\kernels\rtts_w8a16.cp312-win_amd64.pyd"
@@ -63,13 +64,13 @@ if ($LASTEXITCODE -ne 0) { Fail "README.html couldn't be written (see above)." }
 & "$root\.venv\Scripts\python.exe" -I "$root\installer\third_party_licenses.py" $stage "$root\THIRD_PARTY_LICENSES.txt"
 if ($LASTEXITCODE -ne 0) { Fail "THIRD_PARTY_LICENSES.txt couldn't be written (see above)." }
 
-& $iscc "/DAppVer=$fileVersion" "/DAppDisplay=$version" "/DExeDir=$stage" "$root\RPTTS.iss"
+& $iscc "/DAppVer=$fileVersion" "/DAppDisplay=$version" "/DSetupName=$([IO.Path]::GetFileNameWithoutExtension($setupName))" "/DExeDir=$stage" "$root\RPTTS.iss"
 if ($LASTEXITCODE -ne 0) { Fail "Inno Setup failed (see above)." }
 
 # The updater checks the SHA-256 GitHub lists for the uploaded file; this one is for the release notes / players
-$setup = "$root\installer_output\RPTTS-Setup-$version.exe"
+$setup = "$root\installer_output\$setupName"
 $hash = (Get-FileHash -Algorithm SHA256 $setup).Hash.ToLower()
-[IO.File]::WriteAllText("$setup.sha256", "$hash  RPTTS-Setup-$version.exe`n", [Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText("$setup.sha256", "$hash  $setupName`n", [Text.UTF8Encoding]::new($false))
 
 Write-Host ""
 Write-Host "Done: $setup" -ForegroundColor Green

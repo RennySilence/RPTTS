@@ -17,7 +17,7 @@
     requirements file), which RPTTS.iss compares to decide whether an update has to run it again.
 
 .PARAMETER Pause
-    Wait for Enter before closing (for a Start menu shortcut or RPTTS's Set up button).
+    Wait for Enter before closing when run manually.
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\setup_languages.ps1
@@ -40,7 +40,6 @@ function Step($text) { Write-Host ""; Write-Host "== $text" -ForegroundColor Cya
 function Wait-Close { if ($Pause) { Read-Host "Press Enter to close" | Out-Null } }
 function Fail($text) {
     Write-Host "[ERROR] $text" -ForegroundColor Red
-    if ($Installed -and -not $Pause) { Start-Sleep -Seconds 15 }
     Wait-Close
     exit 1
 }
@@ -48,10 +47,7 @@ if ($Installed) {
     try { Start-Transcript -Path "$root\setup-languages.log" -Force | Out-Null } catch { }
     trap { Fail "$_ (line $($_.InvocationInfo.ScriptLineNumber))" }
 }
-# what rptts-setup.txt holds (RPTTS.iss SetupStamp computes the same)
-function Get-SetupStamp([string[]]$files) {
-    ($files | ForEach-Object { (Get-FileHash -Algorithm SHA256 -LiteralPath $_).Hash.ToLower() }) -join " "
-}
+. "$root\setup_common.ps1"
 
 # uv: the installer's copy, else one on PATH (it can also download the exact Python this was tested with)
 $uv = $null
@@ -65,7 +61,7 @@ if ($Installed) {
     $uvCmd = Get-Command uv -ErrorAction SilentlyContinue
     if ($uvCmd) { $uv = $uvCmd.Source; Write-Host "Using uv ($uv)" }
 }
-$again = if ($Installed) { "run the RPTTS installer again, or click Set up in RPTTS" } else { "run setup_languages.ps1 again" }
+$again = if ($Installed) { "click Retry Download in RPTTS, or run the installer again" } else { "run setup_languages.ps1 again" }
 
 function Find-OwnPython($version) {
     # an installer copy keeps its own Pythons; only real folders count (see setup_rvc.ps1 about uv's version links)
@@ -116,6 +112,7 @@ function Install-Packages($vpy, [string[]]$packages, $what) {
 
 Step "Japanese and Mandarin readers for Kokoro ($Venv, $Size the first time)"
 $venvDir = "$root\$Venv"
+Start-EnvironmentSetup $venvDir
 $vpy = "$venvDir\Scripts\python.exe"
 if (-not (Test-Path $vpy)) {
     $py = Find-Python $Python
@@ -125,13 +122,16 @@ if (-not (Test-Path $vpy)) {
     if ($uv -and -not $Installed) { & $uv venv --python $py $venvDir } else { & $py -m venv $venvDir }
     if ($LASTEXITCODE -ne 0) { Fail "Couldn't create $venvDir" }
 }
+Step "Downloading and installing the Japanese and Mandarin dictionary packages"
 Install-Packages $vpy @("-r", "$root\$Req") "the readers"
+Step "Checking the Japanese and Mandarin dictionaries"
 # (-W: jieba's first import warns about escape sequences in its own code, which is harmless but looks like an error)
-& $vpy -I -W ignore::SyntaxWarning -c "import misaki.cutlet, misaki.zh, fugashi, unidic_lite; print('The Japanese and Mandarin readers are ready')"
+& $vpy -I -W ignore::SyntaxWarning -c "from misaki.cutlet import Cutlet; from misaki.zh import ZHG2P; Cutlet()(chr(26085)); ZHG2P()(chr(20320)); print('The Japanese and Mandarin readers are ready')"
 if ($LASTEXITCODE -ne 0) { Fail "The readers' environment doesn't work (see above)." }
 if ($Installed) {
-    Set-Content -LiteralPath "$venvDir\rptts-setup.txt" -Value (Get-SetupStamp @($PSCommandPath, "$root\$Req")) -Encoding Ascii -NoNewline
+    Set-Content -LiteralPath "$venvDir\rptts-setup.txt" -Value (Get-SetupStamp @($PSCommandPath, "$root\$Req", "$root\setup_common.ps1")) -Encoding Ascii -NoNewline
 }
+Complete-EnvironmentSetup $venvDir
 
 if ($Installed -and $env:UV_CACHE_DIR -and (Test-Path $env:UV_CACHE_DIR)) {
     Remove-Item $env:UV_CACHE_DIR -Recurse -Force -ErrorAction SilentlyContinue

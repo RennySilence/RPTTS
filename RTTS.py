@@ -61,14 +61,14 @@ APP_TITLE = "RPTTS" if CUSTOM_BUILD else "RTTS"
 APP_DESCRIPTION = "Roleplay Text-to-speech"
 APP_VERSION = "1.1.1"      # the original RTTS release this build is based on
 # RPTTS's own version, bump all three for every release. RPTTS_VERSION is the one people see (header, About, What's
-# New, RPTTS-Setup-<version>.exe, the release title). RPTTS_FILE_VERSION = numbers only (the exe's Properties, the
+# New, the setup filename with hyphens for spaces, the release title). RPTTS_FILE_VERSION = numbers only (the exe's Properties, the
 # installer's AppVersion, which Setup compares with the installed one). RPTTS_RELEASE = the GitHub tag without "v",
 # what the updater compares (version_key). 0.9.1B: v0.9.1's updater reads only the tag's first three numbers, so
 # 0.9.1B used v0.9.2-b. Its updater ranks all suffixes equally, so 0.9.1C uses the newer plain v0.9.2 tag.
 # 0.9.2 uses a fourth tag component so the installed 0.9.1C updater sees a newer release.
-RPTTS_VERSION = "0.9.2"
-RPTTS_FILE_VERSION = "0.9.2"
-RPTTS_RELEASE = "0.9.2.1"
+RPTTS_VERSION = "0.9.2 Hotfix 1"
+RPTTS_FILE_VERSION = "0.9.2.2"
+RPTTS_RELEASE = "0.9.2.2"
 CURRENT_VERSION = RPTTS_VERSION if CUSTOM_BUILD else APP_VERSION
 USER_AGENT = ("RPTTS/" + RPTTS_VERSION) if CUSTOM_BUILD else ("RTTS/" + APP_VERSION)
 ORIGINAL_REPO_URL = "https://github.com/RobloxTTS/RTTS"     # the original project RPTTS is built on
@@ -116,6 +116,7 @@ import rtts_stream  # noqa: E402
 import rtts_tts  # noqa: E402  (the PyTorch voice engines' worker processes)
 import rtts_tags  # noqa: E402  (what each engine does with chat tags: the Tags window)
 import rtts_diag  # noqa: E402  (optional session diagnostics: per-message timings, card / memory samples)
+import rtts_install  # noqa: E402
 import rtts_translate  # noqa: E402  ("Translate my speech": the translation worker's app side, the dictionary)
 import rtts_guard  # noqa: E402  (Resource Protection: warns when the graphics card stays overloaded)
 import rtts_pitch  # noqa: E402  (RPTTS 0.9.2: Output pitch, applied after the voice and the character voice)
@@ -1557,6 +1558,108 @@ class DownloadCancelled(Exception):
     """Raised inside a download when the user has already picked another model."""
 
 
+class InstallProgress:
+    """An installation and its reopenable Tk progress window. All updates arrive on the Tk thread."""
+
+    def __init__(self, app, name, retry):
+        self.app, self.name, self.retry = app, name, retry
+        self.win = None
+        self.running = True
+        self.failed = False
+        self.details = ""
+        self.message = tr("Starting installation ...")
+        self.percent = None
+
+    def open(self):
+        if self.win is not None and self.win.winfo_exists():
+            self.win.lift()
+            return
+        win = self.win = tk.Toplevel(self.app.root)
+        win.title(self.name)
+        win.transient(self.app.root)
+        win.resizable(False, False)
+        self.app.apply_icon(win)
+        f = ttk.Frame(win, padding=16)
+        f.grid(sticky="nsew")
+        ttk.Label(f, text=self.name, style="Bold.TLabel", wraplength=420).grid(sticky="w")
+        self.label = ttk.Label(f, wraplength=420, justify="left")
+        self.label.grid(sticky="ew", pady=(6, 8))
+        self.bar = ttk.Progressbar(f, length=420)
+        self.bar.grid(sticky="ew")
+        bf = ttk.Frame(f)
+        bf.grid(sticky="e", pady=(8, 0))
+        self.retry_button = ttk.Button(bf, text=tr("Retry Download"), command=self.retry)
+        self.retry_button.grid(row=0, column=0, padx=(0, 6))
+        self.details_button = ttk.Button(bf, text=tr("Details"), command=self.show_details)
+        self.details_button.grid(row=0, column=1, padx=(0, 6))
+        ttk.Button(bf, text=tr("Close"), command=win.destroy).grid(row=0, column=2)
+        win.bind("<Escape>", lambda _e: win.destroy())
+        self.render()
+
+    def show_details(self):
+        if self.win is None or not self.win.winfo_exists():
+            self.open()
+        box = getattr(self, "detail_box", None)
+        if box is not None and box.winfo_exists():
+            box.frame.destroy()
+            self.details_button.configure(text=tr("Details"))
+            return
+        from tkinter.scrolledtext import ScrolledText
+
+        self.detail_box = box = ScrolledText(self.win, width=62, height=10, wrap="word", font=ui_font(),
+                                             bg=self.app.theme["field"], fg=self.app.theme["text"])
+        box.grid(sticky="ew", padx=16, pady=(0, 16))
+        box.insert("1.0", self.details)
+        box.configure(state="disabled")
+        self.details_button.configure(text=tr("Hide details"))
+
+    def update(self, message=None, percent=None):
+        if message is not None:
+            self.message = message
+        self.percent = percent
+        self.render()
+
+    def finish(self, message, details=""):
+        self.running = False
+        self.failed = bool(details)
+        self.details = details
+        self.update(message)
+
+    def restart(self):
+        self.running = True
+        self.failed = False
+        self.details = ""
+        box = getattr(self, "detail_box", None)
+        if box is not None and box.winfo_exists():
+            box.frame.destroy()
+            self.details_button.configure(text=tr("Details"))
+        self.update(tr("Starting installation ..."))
+        self.open()
+
+    def render(self):
+        if self.win is None or not self.win.winfo_exists():
+            return
+        self.label.configure(text=self.message, style="Warn.TLabel" if self.failed else "TLabel")
+        if not self.running:
+            self.bar.stop()
+            self.bar.configure(mode="determinate")
+            self.bar.grid_remove()
+        elif self.percent is not None:
+            self.bar.stop()
+            self.bar.configure(mode="determinate", value=self.percent)
+        elif str(self.bar["mode"]) != "indeterminate":
+            self.bar.configure(mode="indeterminate")
+            self.bar.start(65)
+        if self.running:
+            self.bar.grid()
+        if self.failed:
+            self.retry_button.grid()
+            self.details_button.grid()
+        else:
+            self.retry_button.grid_remove()
+            self.details_button.grid_remove()
+
+
 class EngineProblem(Exception):
     """RPTTS 0.9.1: why a voice engine couldn't start, sorted by what helps (beta feedback: a missing engine, a card it
     can't use and a failed download all gave the same message, with a list of download links and an old Start menu
@@ -1580,10 +1683,9 @@ class EngineProblem(Exception):
 # RPTTS 0.9.1: the engines setup_engines.ps1 sets up (its -Engine names): the name its Set up button shows, the size
 SETUP_ENGINES = {"chatterbox": ("Chatterbox", "about 3 GB"), "pocket": ("Pocket TTS", "about 300 MB"),
                  "qwen3": ("Qwen3-TTS", "about 3 GB"),
-                 # (RPTTS 0.9.1: not an engine but Kokoro's Japanese and Mandarin readers, set up by
-                 # setup_languages.ps1: rtts_tts.SETUP_SCRIPTS)
-                 "languages": ("Japanese and Mandarin for Kokoro", "about 300 MB")}
-SETUP_RUNNING = {}            # engine -> the setup process the Set up button started (while its window is open)
+                 "languages": ("Japanese and Mandarin for Kokoro", "about 300 MB"),
+                 "translate": ("Translation", "about 40 MB"), "rvc": ("Character voices", "about 3 GB")}
+SETUP_RUNNING = {}            # engine -> the active setup process
 CPU_ENGINES = "Kokoro, Piper, Pocket TTS, eSpeak"
 _NVIDIA = []
 
@@ -1603,18 +1705,28 @@ def nvidia_present():
 
 
 def engine_setup_command(engine):
-    """RPTTS 0.9.1: the command that sets up one engine's environment in its own window: what Start menu > RPTTS > Set
-    up voice engines runs, for that engine only. None if setup_engines.ps1 isn't there."""
-    own = rtts_tts.SETUP_SCRIPTS.get(engine)       # RPTTS 0.9.1: a setup script of its own (Kokoro's readers)
+    """The non-interactive command for one optional component."""
+    own = "setup_rvc.ps1" if engine == "rvc" else rtts_tts.SETUP_SCRIPTS.get(engine)
     script = APP_DIR / (own or "setup_engines.ps1")
     if engine not in SETUP_ENGINES or not script.is_file():
         return None
     ps = Path(os.environ.get("SystemRoot") or "C:/Windows") / "System32/WindowsPowerShell/v1.0/powershell.exe"
-    args = [str(ps) if ps.is_file() else "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
-            "-File", str(script)] + ([] if own else ["-Engine", engine]) + ["-Pause"]
+    args = [str(ps) if ps.is_file() else "powershell.exe", "-NoProfile", "-NonInteractive",
+            "-ExecutionPolicy", "Bypass", "-File", str(script)] + ([] if own else ["-Engine", engine])
     if FROZEN:
         args.append("-Installed")      # an installed RPTTS: the installer's uv and Python, as the shortcut does
+    elif engine == "rvc":
+        args.append("-ComponentOnly")
     return args
+
+
+def setup_worker(engine):
+    if engine == "languages":
+        return KokoroReaders.make_worker()
+    worker = rtts_tts.TTSWorker(APP_DIR, engine, DATA_DIR / "tts-worker.log")
+    if engine == "translate":
+        worker.script = APP_DIR / "translate_worker" / "worker.py"
+    return worker
 
 
 def disk_full(e):
@@ -1642,7 +1754,7 @@ def worker_problem(entry, worker):
     proc = SETUP_RUNNING.get(engine)
     if proc is not None and proc.poll() is None:
         return EngineProblem("busy", tr("%s is being set up right now.") % label,
-                             tr("Wait until its setup window says it is done, then pick the model again."))
+                             tr("Wait until installation finishes in RPTTS, then pick the model again."))
     what = worker.missing()
     if what == "environment":
         if engine_setup_command(engine):
@@ -1735,23 +1847,22 @@ def classify_engine_error(e, entry):
                             "RPTTS's GitHub page with the error log (see Details)."), details)
 
 
-def fetch_files(files, label, status, prog, cancelled=None, speed=None):
+def fetch_files(files, label, status, prog, cancelled=None, speed=None, verify_cached=False):
     """RPTTS 0.9.1: ensure_files, with a failed download reported as an EngineProblem: the links only in its details
     (the old message listed every link, also when the download wasn't what failed)."""
     try:
-        return ensure_files(files, label, status, prog, cancelled, speed)
+        return ensure_files(files, label, status, prog, cancelled, speed, verify_cached)
     except DownloadCancelled:
         raise
     except Exception as e:
         details = "%s: %s" % (e.__class__.__name__, e)
         if disk_full(e):
             raise no_space_problem(label, details) from e
-        todo = [r for r in files if not remote_ready(r)]
+        todo = [r for r in files if not remote_ready(r, verify_cached)]
         links = "\n".join("%s\n    -> %s" % (r.url, MODEL_DIR / r.name) for r in todo)
         raise EngineProblem(
             "download", tr("Couldn't download %s.") % label,
-            tr("Check your internet connection, then pick the model again: files that finished are kept. Details "
-               "lists the files, if you'd rather download them in your browser."),
+            tr("Check your connection and click Retry Download. Completed files are kept."),
             details + ("\n\n" + tr("Files still missing (link, then where it goes):") + "\n" + links if links else
                        "")) from e
 
@@ -1826,41 +1937,55 @@ def unpack_zip(r):
     import zipfile
     zip_path = MODEL_DIR / r.name
     folder = MODEL_DIR / r.unpack
-    folder.mkdir(parents=True, exist_ok=True)
-    root = folder.resolve()
-    with zipfile.ZipFile(zip_path) as z:
-        for member in z.infolist():                 # never write outside the folder
-            target = (folder / member.filename).resolve()
-            if target != root and root not in target.parents:
-                raise IOError("%s contains an unsafe path: %s" % (r.name, member.filename))
-        z.extractall(folder)
-    unpack_marker(r).write_text(r.sha or "", encoding="utf-8")
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    root = folder.with_name(folder.name + ".unpacking").resolve()
+    if root.exists():
+        shutil.rmtree(root)
+    try:
+        with zipfile.ZipFile(zip_path) as z:
+            for member in z.infolist():
+                target = (root / member.filename).resolve()
+                if target != root and root not in target.parents:
+                    raise IOError("%s contains an unsafe path: %s" % (r.name, member.filename))
+            z.extractall(root)
+        (root / unpack_marker(r).name).write_text(r.sha or "", encoding="utf-8")
+        if folder.exists():
+            shutil.rmtree(folder)
+        os.replace(root, folder)
+    finally:
+        if root.exists():
+            shutil.rmtree(root, ignore_errors=True)
     zip_path.unlink()
 
 
-def remote_ready(r):
+def remote_ready(r, verify_cached=False):
     """True if this file is already on disk (files only appear under their final name once complete)."""
     if r.unpack:
-        return unpack_marker(r).is_file()
+        try:
+            return unpack_marker(r).read_text(encoding="utf-8") == (r.sha or "")
+        except (OSError, UnicodeError):
+            return False
+    path = MODEL_DIR / r.name
     try:
-        n = (MODEL_DIR / r.name).stat().st_size
+        n = path.stat().st_size
+        ready = n == r.size if r.size else n > 0
+        return ready and (not verify_cached or not r.sha or sha256_of(path) == r.sha)
     except OSError:
         return False
-    return n == r.size if r.size else n > 0
 
 
 def files_ready(files):
     return bool(files) and all(remote_ready(r) for r in files)
 
 
-def ensure_files(files, label, status, prog, cancelled=None, speed=None):
+def ensure_files(files, label, status, prog, cancelled=None, speed=None, verify_cached=False):
     """Download whichever of `files` are missing and report ONE overall percentage for all of them.
 
     status(text) gets a human message, prog(percent) the 0-100 number, and speed(text) the current
     download speed such as "4.2 MB/s" (and "" when the download is over). Returns the local paths."""
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
     paths = [MODEL_DIR / r.name for r in files]
-    todo = [r for r in files if not remote_ready(r)]
+    todo = [r for r in files if not remote_ready(r, verify_cached)]
     if not todo:
         return paths
     grand = max(1, sum(r.size or r.approx for r in todo))
@@ -1871,6 +1996,8 @@ def ensure_files(files, label, status, prog, cancelled=None, speed=None):
     status(tr("Downloading %s ...") % label)
     prog(0)
     for r in todo:
+        if cancelled is not None and cancelled():
+            raise DownloadCancelled()
         weight = r.size or r.approx
         seen = [0]            # bytes received so far for this file
 
@@ -1895,13 +2022,19 @@ def ensure_files(files, label, status, prog, cancelled=None, speed=None):
                 if len(samples) > 1 and now - t0 >= 0.3:
                     speed("%.1f MB/s" % ((have - b0) / (now - t0) / 1e6))
 
-        zip_path = MODEL_DIR / r.name
-        if not (r.unpack and zip_path.is_file() and zip_path.stat().st_size == r.size
-                and (not r.sha or sha256_of(zip_path) == r.sha)):     # a finished .zip that wasn't unpacked yet
-            download_file(r.url, zip_path, r.size, r.sha, progress)
-        if r.unpack:
-            status(tr("Unpacking %s ...") % label)
-            unpack_zip(r)
+        # Only serialize writers of the same file. A second app can reuse the completed file.
+        key = hashlib.sha256(r.name.encode("utf-8")).hexdigest()
+        with rtts_install.model_install_lock(MODEL_DIR / ".download-locks" / key, cancelled or (lambda: False)):
+            if cancelled is not None and cancelled():
+                raise DownloadCancelled()
+            if not remote_ready(r, verify_cached):
+                zip_path = MODEL_DIR / r.name
+                if not (r.unpack and zip_path.is_file() and zip_path.stat().st_size == r.size
+                        and (not r.sha or sha256_of(zip_path) == r.sha)):
+                    download_file(r.url, zip_path, r.size, r.sha, progress)
+                if r.unpack:
+                    status(tr("Unpacking %s ...") % label)
+                    unpack_zip(r)
         finished += weight
         received[0] += seen[0]
     prog(100)
@@ -2241,7 +2374,7 @@ class KokoroReaders:
         proc = SETUP_RUNNING.get("languages")
         if proc is not None and proc.poll() is None:
             return EngineProblem("busy", tr("Kokoro's Japanese and Mandarin are being set up right now."),
-                                 tr("Wait until the setup window says it is done, then speak again."))
+                                 tr("Wait until installation finishes in RPTTS, then speak again."))
         w = cls.make_worker()
         what = w.missing()
         if what == "environment":
@@ -3602,6 +3735,8 @@ class App:
             on_event=rtts_diag.event, log=log_error)
         self.tr_state = ("off", "")         # the translator's last state (for the line under the language)
         self.tr_asked = set()               # models whose download was already offered this run
+        self.tr_installs = {}
+        self.component_installs = {}
 
         # Chat capture state (touched by the key-listener thread and Tk tick)
         self.cap_lock = threading.Lock()
@@ -3823,6 +3958,11 @@ class App:
                                 wraplength=1)
         self.lbl_tr.grid(row=1, column=0, columnspan=4, sticky="ew", pady=(2, 0))
         self.lbl_tr.bind("<Configure>", lambda e: self.lbl_tr.configure(wraplength=max(200, e.width)))
+        self.tr_actions = ttk.Frame(self.tr_row)
+        self.tr_actions.grid(row=2, column=0, columnspan=4, sticky="w", pady=(4, 0))
+        self.tr_action = ttk.Button(self.tr_actions)
+        self.tr_action.pack(side="left")
+        self.tr_details = ttk.Button(self.tr_actions, text=tr("Details"))
         self.tr_row.grid_remove()
         labels = [model_label(e) for e in CATALOG]
         self.cb_model = ttk.Combobox(g1, textvariable=self.v_model, state="readonly", values=labels, width=28)
@@ -4875,7 +5015,7 @@ class App:
         lines = [(e, e["name"]) + pc_status(e) for e in CATALOG]
         # RPTTS 0.9.1: Kokoro's Japanese and Mandarin readers (their own setup), after the Kokoro models
         reader = KokoroReaders.missing()
-        busy = SETUP_RUNNING.get("languages") is not None and SETUP_RUNNING["languages"].poll() is None
+        busy = "languages" in SETUP_RUNNING
         lines.insert(last_kokoro + 1, (dict(CATALOG[last_kokoro], engine="languages"),
                                        tr("Kokoro: Japanese, Mandarin")) + (
             ("warn", tr("Being set up right now.")) if busy else
@@ -4883,20 +5023,35 @@ class App:
              SETUP_ENGINES["languages"][1]) if reader == "environment" else
             ("bad", tr("Some of RPTTS's files are missing: run the RPTTS installer again.")) if reader else
             ("ok", tr("Set up. Reads Kokoro's Japanese and Mandarin voices, on the processor."))))
+        for component, missing in (("translate", setup_worker("translate").missing()), ("rvc", self.rvc_problem)):
+            name, size = SETUP_ENGINES[component]
+            level, status = (("warn", tr("Needs a one-time setup (%s).") % size) if missing else
+                             ("ok", tr("Set up and ready on this PC.")))
+            lines.append((dict(engine=component), tr(name), level, status))
+        shown_tasks = set()
         for e, name, level, text in lines:  # one line per model, so the window fits small screens
+            engine = e.get("engine")
+            task = self.component_installs.get(engine)
+            show_task = task is not None and (task.running or task.failed)
+            if show_task:
+                level = "warn"
+                text = tr("Installation failed.") if task.failed else tr("Installation in progress.")
             ttk.Label(f, text=symbols[level], style="%sBold.TLabel" % styles[level]).grid(
                 row=row, column=0, sticky="nw", padx=(0, 6), pady=2)
             ttk.Label(f, text=name, style="Bold.TLabel").grid(row=row, column=1, sticky="nw", padx=(0, 12),
                                                                pady=2)
             ttk.Label(f, text=text, style="Hint.TLabel", wraplength=340, justify="left").grid(
                 row=row, column=2, sticky="nw", pady=2)
-            engine = e.get("engine")
-            if level == "warn" and engine in SETUP_ENGINES and engine_setup_command(engine) and \
-                    not (engine == "languages" and busy) and \
-                    (KokoroReaders.make_worker() if engine == "languages" else
-                     rtts_tts.TTSWorker(APP_DIR, engine, DATA_DIR / "tts-worker.log")).missing() == "environment":
+            needs_setup = engine in SETUP_ENGINES and (
+                self.rvc_problem if engine == "rvc" else setup_worker(engine).missing() == "environment")
+            if show_task and engine not in shown_tasks:
+                shown_tasks.add(engine)
+                ttk.Button(f, text=tr("Details") if task.failed else tr("Progress"), command=task.open).grid(
+                    row=row, column=3, sticky="ne", padx=(12, 0))
+            elif not show_task and level == "warn" and needs_setup and engine_setup_command(engine):
                 ttk.Button(f, text=tr("Set up"), command=lambda en=engine, ent=e: (
-                    self.run_engine_setup(en, ent), win.destroy())).grid(row=row, column=3, sticky="ne",
+                    self.run_engine_setup(en, ent if "id" in ent else None), win.destroy())).grid(
+                                                                         row=row, column=3, sticky="ne",
                                                                          padx=(12, 0))
             row += 1
         ttk.Label(f, text=tr("Pick a model in the Voice engine list to use it. Models that run on the processor work "
@@ -5448,7 +5603,16 @@ class App:
                         return
                     except Exception:
                         log_error(traceback.format_exc())
+                if problem.kind in ("download", "disk"):
+                    problem.retry = lambda: self.retry_voice_download(entry, voice)
                 self.post(self.on_engine_failed, problem, gen, entry)
+
+    def retry_voice_download(self, entry, voice):
+        self.v_model.set(model_label(entry))
+        self.show_language(voice_language(entry, voice), prefer_voice=voice)
+        self.update_info()
+        self.request_engine()
+        self.update_translation()
 
     def set_engine(self, eng, entry, voice):
         self.engine = eng
@@ -5548,6 +5712,8 @@ class App:
             self.set_status(tr("Couldn't load that model: %s") % problem.summary)
             if self.app_focused():
                 self.show_engine_problem(problem, entry, still_using=self.loaded_entry["name"])
+            elif getattr(problem, "retry", None):
+                self.pending_problem = (problem, entry, gen)
             return
         self.cancel_speech()               # don't speak messages queued for the load that failed later on
         self.set_status(tr("Voice engine failed to load: %s") % problem.summary)
@@ -5564,8 +5730,10 @@ class App:
             return
         self.pending_problem = None
         problem, entry, gen = pending
-        if gen == self.load_gen and self.engine is None and not self.loading and not self.closing:
-            self.root.after_idle(lambda: self.show_engine_problem(problem, entry))
+        if gen == self.load_gen and not self.loading and not self.closing:
+            if self.engine is None or getattr(problem, "retry", None):
+                active = self.loaded_entry["name"] if self.engine is not None else None
+                self.root.after_idle(lambda: self.show_engine_problem(problem, entry, still_using=active))
 
     def app_focused(self):
         """RPTTS 0.9.1: one of RPTTS's windows has the keyboard (the player is looking at it, not playing)."""
@@ -5630,6 +5798,13 @@ class App:
             first = ttk.Button(bf, text=tr("Set up %s") % SETUP_ENGINES[problem.setup][0],
                                command=lambda: self.run_engine_setup(problem.setup, entry, win))
             first.pack(side="left", padx=(0, 8))
+        elif getattr(problem, "retry", None):
+            def retry():
+                win.destroy()
+                problem.retry()
+
+            first = ttk.Button(bf, text=tr("Retry Download"), command=retry)
+            first.pack(side="left", padx=(0, 8))
         det = ttk.Button(bf, text=tr("Details"), command=details)
         det.pack(side="left")
         ok = ttk.Button(bf, text=tr("OK"), command=win.destroy)
@@ -5649,49 +5824,97 @@ class App:
         (first or ok).focus_set()
 
     def run_engine_setup(self, engine, entry, win=None):
-        """RPTTS 0.9.1: the Set up button: setup_engines.ps1 for that engine in its own console window (what Start
-        menu > RPTTS > Set up voice engines runs). When it ends with the engine ready and RPTTS is still waiting for
-        that model, the model loads; otherwise the status bar says it is ready to pick (never a model switch)."""
+        """Start one optional component and report its output inside RPTTS."""
+        if SETUP_RUNNING:
+            self.component_installs[next(iter(SETUP_RUNNING))].open()
+            return
         cmd = engine_setup_command(engine)
         if not cmd:
             return
-        try:
-            proc = popen_outside_bundle(cmd, dict(os.environ), cwd=str(APP_DIR),
-                                        creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
-        except OSError as e:
-            log_error(traceback.format_exc())
-            messagebox.showerror(APP_TITLE, tr("Couldn't start the setup: %s") % e, parent=win or self.root)
-            return
         if win is not None and win.winfo_exists():
             win.destroy()
+        name = SETUP_ENGINES[engine][0]
+        task = self.component_installs.get(engine)
+        if task is None:
+            task = self.component_installs[engine] = InstallProgress(
+                self, tr(name), lambda: self.run_engine_setup(engine, entry))
+        task.restart()
+        path = DATA_DIR / ("component-%s.log" % engine)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            output = path.open("w", encoding="utf-8")
+        except OSError as e:
+            task.finish(tr("Couldn't open the installation log."), "%s: %s" % (path, e))
+            return
+        try:
+            proc = popen_outside_bundle(cmd, dict(os.environ), cwd=str(APP_DIR),
+                                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        errors="replace", **rtts_install.hidden_setup_options())
+        except OSError as e:
+            output.close()
+            log_error(traceback.format_exc())
+            task.finish(tr("Couldn't start the installation."), str(e))
+            return
         SETUP_RUNNING[engine] = proc
-        self.set_status(tr("Setting up %s in its own window ...") % SETUP_ENGINES[engine][0])
+        job = end_with_rtts(proc)
+        self.set_status(tr("Setting up %s ...") % name)
         rtts_diag.event("engine_setup", engine=engine)
 
-        def wait():
+        def capture():
+            from collections import deque
+
+            tail = deque(maxlen=40)
+            with output, proc.stdout:
+                for line in proc.stdout:
+                    try:
+                        output.write(line)
+                        output.flush()
+                    except OSError:
+                        pass       # keep draining the pipe even if the log drive fills
+                    line = line.strip()
+                    if line:
+                        tail.append(line)
+                    if line.startswith("== "):
+                        self.post(task.update, line[3:])
             code = proc.wait()
-            self.post(self.on_engine_setup_done, engine, entry, code, proc)
+            if job:
+                _kernel32.CloseHandle(job)
+            self.post(self.on_engine_setup_done, engine, entry, code, path, list(tail))
 
-        threading.Thread(target=wait, daemon=True).start()
+        threading.Thread(target=capture, daemon=True).start()
 
-    def on_engine_setup_done(self, engine, entry, code, proc):
-        if SETUP_RUNNING.get(engine) is proc:
-            SETUP_RUNNING.pop(engine, None)
-        name = SETUP_ENGINES[engine][0]
-        ready = rtts_tts.TTSWorker(APP_DIR, engine, DATA_DIR / "tts-worker.log").missing() is None
-        rtts_diag.event("engine_setup_done", engine=engine, code=code, ready=ready)
+    def on_engine_setup_done(self, engine, entry, code, log_path, tail):
+        SETUP_RUNNING.pop(engine, None)
         if self.closing:
             return
+        name = SETUP_ENGINES[engine][0]
+        if engine == "rvc":
+            self.rvc_problem = self.character.setup_problem()
+            ready = self.rvc_problem is None
+        else:
+            ready = setup_worker(engine).missing() is None
+        rtts_diag.event("engine_setup_done", engine=engine, code=code, ready=ready)
+        task = self.component_installs[engine]
         if code != 0 or not ready:
-            self.set_status(tr("%s wasn't set up: its setup window said why") % name)
-        elif engine == "languages":         # (RPTTS 0.9.1: Kokoro's readers: nothing to load, the line goes)
-            self.set_status(tr("%s is set up: Kokoro's Japanese and Mandarin voices are ready") % name)
-            self.update_info()
-        elif self.engine is None and not self.loading and self.current_entry()["id"] == entry["id"]:
+            heading = tr("Couldn't install %s.") % tr(name)
+            reason = next((line.removeprefix("[ERROR] ") for line in reversed(tail) if line.startswith("[ERROR] ")),
+                          tr("Open Details for the setup output."))
+            task.finish(heading + " " + reason,
+                        "\n".join([tr("Exit code: %d") % code, tr("Setup log: %s") % log_path, "", *tail]))
+            self.set_status(heading)
+        else:
+            done = tr("%s is ready.") % tr(name)
+            task.finish(done)
+            self.set_status(done)
+        if code == 0 and ready and entry is not None and engine not in ("languages", "translate", "rvc") and \
+                self.engine is None and not self.loading and self.current_entry()["id"] == entry["id"]:
             self.set_status(tr("%s is set up - loading %s ...") % (name, entry["name"]))
             self.request_engine()
-        else:
-            self.set_status(tr("%s is set up: pick %s in the model list to use it") % (name, entry["name"]))
+        self.update_info()
+        if engine == "rvc" and ready:
+            self.fill_char_list()
+        if engine == "translate" and code == 0 and ready:
+            self.update_translation()
 
     # ---------------- RPTTS 0.9.1: Kokoro's Japanese and Mandarin readers (KokoroReaders) ----------------
     def kokoro_langs(self):
@@ -6400,17 +6623,21 @@ class App:
             return
         mid = rtts_translate.model_for(lang)
         if mid and not rtts_translate.installed(MODEL_DIR, mid) and mid not in self.tr_asked:
-            self.tr_asked.add(mid)
-            self.root.after(50, lambda: self.offer_translation_model(mid))
+            self.root.after(50, lambda: self.offer_translation_model(mid, automatic=True))
 
     def on_translate_toggle(self):
         self.update_translation()
         self.update_info()      # (RPTTS 0.9.1: Into Japanese / Mandarin may need Kokoro's readers)
 
-    def offer_translation_model(self, mid):
+    def offer_translation_model(self, mid, automatic=False):
         """The language's translation model isn't here yet: ask once, then download and prepare it."""
         if self.closing or not self.v_translate.get() or rtts_translate.model_for(self.translation_target()) != mid:
             return
+        if rtts_translate.installed(MODEL_DIR, mid) or mid in self.tr_installs or setup_worker("translate").missing():
+            return
+        if automatic and mid in self.tr_asked:
+            return
+        self.tr_asked.add(mid)
         m = rtts_translate.MODELS[mid]
         name = self.TR_NAMES.get(m["tgt"], m["tgt"])
         ok = messagebox.askyesno(APP_TITLE, tr(
@@ -6424,32 +6651,92 @@ class App:
             self.update_translation()
             self.set_status(tr("Translation is off (the model wasn't downloaded)"))
             return
+        self.install_translation_model(mid)
+
+    def install_translation_model(self, mid):
+        m = rtts_translate.MODELS[mid]
+        task = self.tr_installs.get(mid)
+        if task is not None and task.running:
+            task.open()
+            return
+        if task is None:
+            task = self.tr_installs[mid] = InstallProgress(
+                self, m["name"], lambda: self.install_translation_model(mid))
+        task.restart()
+        self.on_translate_state(*self.tr_state)
+
+        def done(error):
+            self.post(self.on_translation_installed, mid, error)
 
         def fetch(files):
             rs = [remote(f["name"], f["url"], f["size"], f.get("sha"), unpack=f.get("unpack")) for f in files]
-            self.post(self.show_progress_row, True)
-            try:
-                ensure_files(rs, m["name"], lambda t: self.post(self.set_status, t),
-                             lambda p: self.post(self.download_progress, p), cancelled=lambda: self.closing,
-                             speed=lambda s: self.post(self.set_speed, s))
-            finally:
-                self.post(self.show_progress_row, False)
-        self.translator.install(mid, fetch)
+            self.post(task.update, tr("Checking downloaded files ..."))
+            fetch_files(rs, m["name"], lambda message: self.post(task.update, message),
+                        lambda pct: self.post(task.update, None, pct), cancelled=lambda: self.closing,
+                        verify_cached=True)
+        self.translator.install(mid, fetch, done)
+
+    def on_translation_installed(self, mid, error):
+        if self.closing:
+            return
+        task = self.tr_installs[mid]
+        if error is None:
+            task.finish(tr("Translation model installed."))
+        elif isinstance(error, EngineProblem):
+            task.finish(error.summary, error.details or error.summary)
+        else:
+            task.finish(tr("Couldn't prepare the translation model."),
+                        "%s: %s\n\n%s" % (type(error).__name__, error,
+                                           tr("Worker log: %s") % (DATA_DIR / "translate-worker.log")))
+        self.on_translate_state(*self.tr_state)
 
     def on_translate_state(self, state, detail):
         """The line under the language: what translation is doing (Tk thread)."""
         self.tr_state = (state, detail)
         if not hasattr(self, "lbl_tr"):
             return
+        if state == "converting" and detail in self.tr_installs:
+            task = self.tr_installs[detail]
+            if task.running:
+                task.update(tr("Preparing the translation model for offline use ..."))
         self.update_readers()                        # (RPTTS 0.9.1: Kokoro's Japanese / Mandarin, for voice and Into)
         lang = self.translation_target()
+        mid = rtts_translate.model_for(lang)
         name = self.TR_NAMES.get(lang, LANGUAGE_NAMES.get(lang, lang))
         m = rtts_translate.MODELS.get(detail) or {}
         warn = False
-        if state == "off" or not self.v_translate.get():
+        if not self.v_translate.get():
             self.tr_row.grid_remove()
             return
-        if state == "ready":
+        self.tr_actions.grid_remove()
+        self.tr_details.pack_forget()
+        task = self.tr_installs.get(mid)
+        component = self.component_installs.get("translate")
+        action = None
+        if task and (task.failed or task.running):
+            text = (task.message + " " + tr("Messages are spoken in English.")) if task.failed else (
+                tr("Installing the %s translation model ...") % name)
+            warn = task.failed
+            if task.failed:
+                action = (tr("Retry Download"), task.retry)
+                self.tr_details.configure(command=task.show_details)
+                self.tr_details.pack(side="left", padx=(6, 0))
+            else:
+                action = (tr("Installation progress"), task.open)
+        elif mid and component and (component.failed or component.running):
+            text, warn = component.message, component.failed
+            if component.failed:
+                action = (tr("Retry Download"), component.retry)
+                self.tr_details.configure(command=component.show_details)
+                self.tr_details.pack(side="left", padx=(6, 0))
+            else:
+                action = (tr("Installation progress"), component.open)
+        elif mid and setup_worker("translate").missing() == "environment":
+            text = tr("Translation needs a one-time setup. Messages are spoken in English.")
+            warn = True
+            if engine_setup_command("translate"):
+                action = (tr("Set up translation"), lambda: self.run_engine_setup("translate", None))
+        elif state == "ready" and mid == detail:
             text = tr("Translating English into %s on this PC (%s).") % (name, m.get("name", detail).split(" (")[0])
             # (session 8) Into a language the model has no voice for: it tries (Qwen3-TTS in its automatic mode)
             entry = self.current_entry()
@@ -6463,13 +6750,12 @@ class App:
         elif state == "unsupported":
             text = tr("Translation isn't available for %s yet: messages are spoken as typed.") % name
             warn = True
-        elif state == "missing":
+        elif mid and not rtts_translate.installed(MODEL_DIR, mid):
             text = tr("The %s translation model isn't downloaded: messages are spoken in English.") % name
             warn = True
-        elif state == "installing":
-            text = tr("Downloading the %s translation model ...") % name
-        elif state == "converting":
-            text = tr("Preparing the %s translation model ...") % name
+            action = (tr("Download"), lambda: self.offer_translation_model(mid))
+        elif state in ("off", "ready", "installing", "converting", "missing"):
+            text = tr("Preparing translation ...")
         else:
             text = tr("Translation isn't working: %s. Messages are spoken in English.") % detail
             warn = True
@@ -6480,6 +6766,9 @@ class App:
             warn = True
         self.v_tr_note.set(text)
         self.lbl_tr.configure(style="Warn.TLabel" if warn else "Hint.TLabel")
+        if action:
+            self.tr_action.configure(text=action[0], command=action[1])
+            self.tr_actions.grid()
         self.tr_row.grid()
 
     def translation_for(self, text):
@@ -6781,8 +7070,9 @@ class App:
         releases = re.findall(r"^## ([^\n]+)\n(.*?)(?=^## |\Z)", notes, re.M | re.S)
         if not releases:
             txt.insert("end", tr("Release notes are unavailable."), "paragraph")
+        current_title = f"RPTTS {RPTTS_VERSION}"
         for title, body in releases:
-            if title.split()[:2] == ["RPTTS", RPTTS_VERSION]:
+            if title == current_title or title.startswith(current_title + " ("):
                 txt.mark_set("current_release", "end-1c")
             txt.insert("end", title + "\n", "head")
             for block in re.split(r"\n(?:[ \t]*\n)+|\n(?=- )", body.strip()):
@@ -8258,7 +8548,14 @@ def main():
     except Exception:
         log_error(traceback.format_exc())
     try:
-        App(root)
+        app = App(root)
+        if sys.argv[1:2] == ["--components"]:
+            component = sys.argv[2] if len(sys.argv) > 2 else None
+            if component in ("rvc", "languages") and (
+                    app.rvc_problem if component == "rvc" else KokoroReaders.missing() == "environment"):
+                root.after_idle(lambda: app.run_engine_setup(component, None))
+            else:
+                root.after_idle(app.open_engine_overview)
     except Exception:
         log_error(traceback.format_exc())
         messagebox.showerror(APP_TITLE, tr("The app hit an error while starting.\n\nDetails are in:\n%s") % ERROR_LOG)

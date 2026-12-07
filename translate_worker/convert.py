@@ -324,6 +324,14 @@ def convert(recipe, src_dir, out_dir, model_id, quantization="int8", extra=None,
     (tmp / MARKER).write_text(json.dumps(meta, indent=2), "utf-8")
     if out.exists():
         shutil.rmtree(out)
-    os.replace(tmp, out)
+    # Windows can briefly deny a directory rename while a scanner has its newly written files open.
+    for attempt in range(6):
+        try:
+            os.replace(tmp, out)
+            break
+        except PermissionError as error:
+            if getattr(error, "winerror", None) not in (5, 32, 33) or attempt == 5:
+                raise
+            time.sleep(0.25 * (attempt + 1))
     log("Converted %s (%s) in %.1f s: %.1f MB" % (model_id, recipe, meta["seconds"], meta["size_bytes"] / 1e6))
     return meta

@@ -66,7 +66,6 @@ function Step($text) { Write-Host ""; Write-Host "== $text" -ForegroundColor Cya
 function Wait-Close { if ($Pause) { Read-Host "Press Enter to close" | Out-Null } }
 function Fail($text) {
     Write-Host "[ERROR] $text" -ForegroundColor Red
-    if ($Installed -and -not $Pause) { Start-Sleep -Seconds 15 }
     Wait-Close
     exit 1
 }
@@ -88,10 +87,7 @@ if ($Installed) {
     try { Start-Transcript -Path "$root\setup-engines-$Engine.log" -Force | Out-Null } catch { }
     trap { Fail "$_ (line $($_.InvocationInfo.ScriptLineNumber))" }
 }
-# what rptts-setup.txt holds (RPTTS.iss SetupStamp computes the same)
-function Get-SetupStamp([string[]]$files) {
-    ($files | ForEach-Object { (Get-FileHash -Algorithm SHA256 -LiteralPath $_).Hash.ToLower() }) -join " "
-}
+. "$root\setup_common.ps1"
 
 # uv: the installer's copy, else one on PATH (it can also download the exact Python each engine was tested with)
 $uv = $null
@@ -106,7 +102,7 @@ if ($Installed) {
     if ($uvCmd) { $uv = $uvCmd.Source; Write-Host "Using uv ($uv)" }
 }
 # what to do after a failed download
-$again = if ($Installed) { "run the RPTTS installer again, or use Start menu > RPTTS > Set up voice engines" } else { "run setup_engines.ps1 again" }
+$again = if ($Installed) { "click Retry Download in RPTTS, or run the installer again" } else { "run setup_engines.ps1 again" }
 
 function Find-OwnPython($version) {
     # an installer copy keeps its own Pythons; only real folders count (see setup_rvc.ps1 about uv's version links)
@@ -190,6 +186,7 @@ foreach ($name in $names) {
     if ($torch) { $what = "PyTorch $torch+$index" } else { $what = "no PyTorch" }
     Step "$name environment ($($e.Venv)), $what ($($e.Size) the first time)"
     $venv = "$root\$($e.Venv)"
+    Start-EnvironmentSetup $venv
     $vpy = "$venv\Scripts\python.exe"
     if (-not (Test-Path $vpy)) {
         $py = Find-Python $e.Python
@@ -211,12 +208,15 @@ foreach ($name in $names) {
         Write-Host "PyTorch $have is already installed."
     }
     if ($e.NoDeps.Count -gt 0) { Install-Packages $vpy (@("--no-deps") + $e.NoDeps) $name }
+    Step "Downloading and installing $name packages"
     Install-Packages $vpy @("-r", "$root\$($e.Req)") $name
+    Step "Checking the $name environment"
     & $vpy -I -c "import $($e.Check); print('$name is ready')"
     if ($LASTEXITCODE -ne 0) { Fail "The $name environment doesn't work (see above)." }
     if ($Installed) {
-        Set-Content -LiteralPath "$venv\rptts-setup.txt" -Value (Get-SetupStamp @($PSCommandPath, "$root\$($e.Req)")) -Encoding Ascii -NoNewline
+        Set-Content -LiteralPath "$venv\rptts-setup.txt" -Value (Get-SetupStamp @($PSCommandPath, "$root\$($e.Req)", "$root\setup_common.ps1")) -Encoding Ascii -NoNewline
     }
+    Complete-EnvironmentSetup $venv
 }
 
 if ($Installed -and $env:UV_CACHE_DIR -and (Test-Path $env:UV_CACHE_DIR)) {

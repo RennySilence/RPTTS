@@ -179,12 +179,13 @@ RECIPE_VERSION = 1
 
 
 def installed(models_root, mid):
+    folder = model_dir(models_root, mid)
     try:
-        meta = json.loads((model_dir(models_root, mid) / MARKER).read_text("utf-8"))
+        meta = json.loads((folder / MARKER).read_text("utf-8"))
     except (OSError, ValueError):
         return False
-    return meta.get("id") == mid and meta.get("recipe_version") == RECIPE_VERSION and \
-        (model_dir(models_root, mid) / "model.bin").is_file()
+    return (isinstance(meta, dict) and meta.get("id") == mid and meta.get("recipe_version") == RECIPE_VERSION
+            and all((folder / name).is_file() for name in ("model.bin", "config.json", "source.spm", "target.spm")))
 
 
 def download_mb(mid):
@@ -930,6 +931,7 @@ class Translator:
         self.want = (False, None)          # what the player picked last: (enabled, voice language)
         self.status = ("off", "")
         self.count_since_load = 0
+        self.closing = threading.Event()
         self.q = queue.Queue()
         self.thread = threading.Thread(target=self._loop, name="translator", daemon=True)
         self.thread.start()
@@ -944,11 +946,12 @@ class Translator:
         self.q.put(("translate", p))
         return p
 
-    def install(self, mid, fetch):
+    def install(self, mid, fetch, done=None):
         """Download (fetch(files): RTTS's downloader, which raises on failure) and convert `mid`, then use it."""
-        self.q.put(("install", mid, fetch))
+        self.q.put(("install", mid, fetch, done))
 
     def close(self):
+        self.closing.set()
         self.q.put(("quit",))
         self.thread.join(4)
         w = self.worker
@@ -990,7 +993,15 @@ class Translator:
                 elif kind == "translate":
                     self._translate(item[1])
                 elif kind == "install":
-                    self._install(item[1], item[2])
+                    try:
+                        self._install(item[1], item[2])
+                    except Exception as e:
+                        if item[3] is not None:
+                            item[3](e)
+                        raise
+                    if item[3] is not None:
+                        item[3](None)
+                    self._apply()
             except Exception as e:
                 self.log("Translation: %s failed: %r" % (kind, e))
                 if kind == "translate":
@@ -1025,10 +1036,8 @@ class Translator:
         w = TTSWorker(self.app_dir, "translate", self.log_path, self.job_fn)
         w.script = self.app_dir / "translate_worker" / "worker.py"
         w.extra_env = dict(WORKER_ENV)
-        if not w.python_exe.is_file():
-            raise TranslateError("Translation isn't set up yet: use Start menu > RPTTS > Set up voice engines and "
-                                 "pick Translate my speech (from the source code: setup_engines.ps1 -Engine "
-                                 "translate).")
+        if w.missing():
+            raise TranslateError(w.setup_problem())
         t = time.perf_counter()
         w.start()
         w.set_priority(self.priority)
@@ -1110,9 +1119,17 @@ class Translator:
             self._stop("translation switched off")
 
     def _install(self, mid, fetch):
+        from rtts_install import model_install_lock
+
+        self._set("installing", mid)
+        lock_dir = self.models_root / "translate" / "locks" / mid
+        with model_install_lock(lock_dir, self.closing.is_set):
+            if not self.closing.is_set() and not installed(self.models_root, mid):
+                self._convert_install(mid, fetch)
+
+    def _convert_install(self, mid, fetch):
         import shutil
         m = MODELS[mid]
-        self._set("installing", mid)
         fetch(m["files"])
         self._set("converting", mid)
         if self.worker is None or not self.worker.alive():
@@ -1120,11 +1137,19 @@ class Translator:
         src = download_dir(self.models_root, mid)
         sources = {Path(f["name"]).name: f["sha"] for f in m["files"]}
         t = time.perf_counter()
-        self.worker.request({"cmd": "convert", "recipe": m["recipe"], "src_dir": str(src),
-                             "out_dir": str(model_dir(self.models_root, mid)), "model_id": mid,
-                             "extra": {"sources": sources, "licence": m["licence"], "author": m["author"],
-                                       "home": m["home"]}}, timeout=CONVERT_TIMEOUT)
+        try:
+            self.worker.request({"cmd": "convert", "recipe": m["recipe"], "src_dir": str(src),
+                                 "out_dir": str(model_dir(self.models_root, mid)), "model_id": mid,
+                                 "extra": {"sources": sources, "licence": m["licence"], "author": m["author"],
+                                           "home": m["home"]}}, timeout=CONVERT_TIMEOUT)
+        except Exception as e:
+            # An extracted source file may have disappeared or been damaged after the archive was verified.
+            # Missing-input errors invalidate the extraction marker. Other conversion failures keep their sources.
+            if getattr(e, "etype", None) == "FileNotFoundError":
+                for f in m["files"]:
+                    if f.get("unpack"):
+                        (src / (Path(f["name"]).name + ".ok")).unlink(missing_ok=True)
+            raise
         self._event("translator_install", model=mid, convert_ms=round((time.perf_counter() - t) * 1000))
         shutil.rmtree(src, ignore_errors=True)       # the originals aren't needed any more
-        self._apply()
 

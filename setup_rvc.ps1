@@ -27,6 +27,7 @@ param(
     [switch]$Cpu,
     [switch]$Installed,
     [switch]$Pause,
+    [switch]$ComponentOnly,
     [string]$CopyModelsFrom = ""
 )
 $ErrorActionPreference = "Stop"
@@ -38,18 +39,17 @@ function Step($text) { Write-Host ""; Write-Host "== $text" -ForegroundColor Cya
 function Wait-Close { if ($Pause) { Read-Host "Press Enter to close" | Out-Null } }
 function Fail($text) {
     Write-Host "[ERROR] $text" -ForegroundColor Red
-    # the installer's window closes with the script: leave the message up long enough to be read
-    if ($Installed -and -not $Pause) { Start-Sleep -Seconds 15 }
     Wait-Close
     exit 1
 }
 # what to do after a failed download
-$again = if ($Installed) { "run the RPTTS installer again, or use Start menu > RPTTS > Set up character voices" } else { "run setup_rvc.ps1 again" }
+$again = if ($Installed) { "click Retry Download in RPTTS, or run the installer again" } else { "run setup_rvc.ps1 again" }
 if ($Installed) {
     # the installer's window closes by itself: keep a log of what happened, unexpected errors included
     try { Start-Transcript -Path "$root\setup-characters.log" -Force | Out-Null } catch { }
     trap { Fail "$_ (line $($_.InvocationInfo.ScriptLineNumber))" }
 }
+. "$root\setup_common.ps1"
 
 if ($Installed) {
     # everything stays in the install folder, so uninstalling removes it
@@ -106,7 +106,7 @@ function Install-Packages($venv, [string[]]$packages) {
 }
 
 # 2. RTTS's own environment (an installed copy has the exe instead)
-if (-not $Installed) {
+if (-not $Installed -and -not $ComponentOnly) {
     Step "RTTS environment (.venv)"
     New-Venv "$root\.venv"
     Install-Packages "$root\.venv" @("-r", "$root\requirements-app.txt")
@@ -146,6 +146,7 @@ if ($Cpu) {
 $size = "about 200 MB"
 if ($index -ne "cpu") { $size = "about 2.5 GB" }
 Step "RVC environment (.venv-rvc) with PyTorch $TorchVersion+$index ($size the first time)"
+Start-EnvironmentSetup "$root\.venv-rvc"
 New-Venv "$root\.venv-rvc"
 $have = ""
 try { $have = & "$root\.venv-rvc\Scripts\python.exe" -I -c "import torch; print(torch.__version__)" 2>$null } catch { }
@@ -182,8 +183,8 @@ if ($LASTEXITCODE -ne 0) { Fail "The RVC worker couldn't start (see above)." }
 Write-Host ""
 if ($Installed) {
     # what RPTTS.iss SetupStamp computes: the files that decide what this environment gets
-    $stamp = (@($PSCommandPath, "$root\requirements-rvc.txt", "$root\rvc_worker\setup_models.py") |
-        ForEach-Object { (Get-FileHash -Algorithm SHA256 -LiteralPath $_).Hash.ToLower() }) -join " "
+    $stamp = Get-SetupStamp @($PSCommandPath, "$root\requirements-rvc.txt", "$root\rvc_worker\setup_models.py",
+                              "$root\setup_common.ps1")
     Set-Content -LiteralPath "$root\.venv-rvc\rptts-setup.txt" -Value $stamp -Encoding Ascii -NoNewline
     if (Test-Path $env:UV_CACHE_DIR) { Remove-Item $env:UV_CACHE_DIR -Recurse -Force -ErrorAction SilentlyContinue }
     Write-Host "Done. Character voices are set up." -ForegroundColor Green
@@ -191,4 +192,5 @@ if ($Installed) {
     Write-Host "Done. Start RPTTS from source with:" -ForegroundColor Green
     Write-Host "  & `"$root\.venv\Scripts\pythonw.exe`" `"$root\RTTS.py`""
 }
+Complete-EnvironmentSetup "$root\.venv-rvc"
 Wait-Close

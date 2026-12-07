@@ -1,5 +1,13 @@
 # Changelog
 
+## RPTTS 0.9.2 Hotfix 1 (Beta)
+
+- Failed language downloads show **Retry Download** and **Details**. RPTTS shows progress while downloading and
+  preparing translation models and while installing Kokoro's Japanese and Mandarin pronunciation dictionaries.
+- Optional voice and translation setup runs without console windows, including on a first install. Progress and
+  errors appear in the RPTTS installer or in RPTTS. The package downloader uses Windows certificate verification.
+  VB-CABLE still opens its own installer and asks for administrator permission.
+
 ## RPTTS 0.9.2 (Beta)
 
 - **Translate into German and Arabic:** Translate my speech now does English to German and to Modern Standard

@@ -19,6 +19,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from rtts_install import setup_pending
 
 PROTOCOL = 1
 START_TIMEOUT = 180            # seconds: the first start imports torch and CUDA, which can be slow on a cold disk
@@ -406,7 +407,7 @@ class CharacterVoice:
 
     def setup_problem(self):
         """Why RVC can't run here (a message), or None if it is set up."""
-        if not self.python_exe.is_file():
+        if not self.python_exe.is_file() or setup_pending(self.python_exe):
             return ("Character voices aren't set up yet: use Start menu > RPTTS > Set up character voices (from the "
                     "source code: setup_rvc.ps1).")
         if not self.script.is_file():

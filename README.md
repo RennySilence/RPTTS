@@ -129,7 +129,7 @@ The installer:
 - installs RPTTS for your Windows account only, **without administrator rights**, in
   `%LOCALAPPDATA%\Programs\RPTTS` (or a folder you choose), with Start menu shortcuts and, if you tick it, a desktop
   shortcut;
-- lets you pick the extra voices to set up now (each runs in its own window, so you can watch its downloads):
+- lets you pick the extra voices to set up now. The installer shows each component's progress:
 
   | Part | Downloads during setup | Disk space |
   |---|---|---|
@@ -152,6 +152,11 @@ The installer:
 
 To set up a part later without the installer, use the **Set up character voices**, **Set up voice engines** or
 **Set up Japanese and Mandarin for Kokoro** shortcut in the RPTTS Start menu folder.
+
+Translation models and Kokoro's pronunciation dictionaries are separate downloads. If either installation fails,
+click **Retry Download**. **Details** shows the error and setup output. Translation shows download progress and a
+preparation step. Kokoro's reader shows its current download or installation step. You can reopen component
+progress from **Info & guides > Voice engines on this PC**.
 
 ## VB-CABLE: the virtual microphone
 
@@ -468,8 +473,7 @@ installing it. To update without being asked, turn on **Install updates automati
 
 - only runs if the downloaded installer's size and SHA-256 match what GitHub lists for it;
 - keeps your voices, character voices and settings;
-- sets up a voice engine or the character voices again only if the new version changed what they need (in a
-  minimised window that doesn't take the keyboard from your game), and never sets up a part you haven't set up yet;
+- reruns setup in the background when an already installed component's setup files change;
 - opens RPTTS again when it is done.
 
 You can also download a newer installer from [Releases](https://github.com/RennySilence/RPTTS/releases) and run it
@@ -552,9 +556,9 @@ is here for anyone to check.
 **Roblox lags while RPTTS speaks.** Pick a lighter voice (see [Which voice should I pick?](#which-voice-should-i-pick)).
 Resource Protection (Settings > General) warns you when the graphics card stays overloaded and suggests one.
 
-**A voice engine says it isn't set up.** Click **Set up** in that message (RPTTS sets up that engine in its own
-window and loads it when it is done), run the installer again and tick it, or use the **Set up voice engines** or
-**Set up character voices** shortcut in the Start menu. Its log is `setup-*.log` in the RPTTS folder. If the message
+**A voice engine says it isn't set up.** Click **Set up** to follow the installation inside RPTTS. You can also
+select it in the installer or open a **Set up** shortcut from the Start menu. **Details** on a failed installation
+shows the error and the full log's location. Installer setup logs are `setup-*.log` in the RPTTS folder. If the message
 says the voice needs an NVIDIA graphics card, your PC doesn't have one: pick a voice that runs on the processor
 (Kokoro, Piper, Pocket TTS, eSpeak).
 

@@ -30,7 +30,7 @@ if ($LASTEXITCODE -ne 0) { Fail "Install requirements-app.txt into .venv before 
 $src = Get-Content "$root\RTTS.py" -Raw
 $version = [regex]::Match($src, '(?m)^RPTTS_VERSION\s*=\s*"([^"]+)"').Groups[1].Value
 $fileVersion = [regex]::Match($src, '(?m)^RPTTS_FILE_VERSION\s*=\s*"([^"]+)"').Groups[1].Value
-if ($version -notmatch '^\d+\.\d+\.\d+[A-Z]?$') { Fail "RPTTS_VERSION in RTTS.py should look like 1.2.3 or 1.2.3B (found '$version')." }
+if ($version -notmatch '^\d+\.\d+\.\d+(?:[A-Z]| Hotfix [1-9]\d*)?$') { Fail "RPTTS_VERSION in RTTS.py is invalid (found '$version')." }
 if ($fileVersion -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') { Fail "RPTTS_FILE_VERSION in RTTS.py should look like 1.2.3 or 1.2.3.4 (found '$fileVersion')." }
 $nums = (@($fileVersion.Split(".")) + "0", "0")[0..3] -join ", "
 $versionFile = "$root\build\rptts-version.txt"

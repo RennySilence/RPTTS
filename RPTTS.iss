@@ -6,8 +6,8 @@
 ;
 ; Updates: RPTTS's updater (RTTS.py install_update) downloads RPTTS-Setup-<version>.exe from the GitHub release,
 ; checks its size and SHA-256, then runs it with /SILENT /SUPPRESSMSGBOXES /NORESTART /RELAUNCH=1. A silent update
-; replaces the program files, re-runs a voice engine's setup only if its setup files changed (minimised, without
-; taking the keyboard), never starts new multi-GB downloads or VB-CABLE, and opens RPTTS again at the end.
+; replaces the program files, re-runs a voice engine's setup only if its setup files changed, never starts new
+; multi-GB downloads or VB-CABLE, and opens RPTTS again at the end.
 ;
 ; Test switch: /VBCABLETEST=1 downloads VB-CABLE, checks its SHA-256 and unpacks it, but doesn't start its installer.
 ; AppVer = RPTTS_FILE_VERSION (numbers only: Setup compares it with the installed one), AppDisplay = RPTTS_VERSION
@@ -16,6 +16,9 @@
 #endif
 #ifndef AppDisplay
   #define AppDisplay "0.9.1B"
+#endif
+#ifndef SetupName
+  #define SetupName "RPTTS-Setup-" + AppDisplay
 #endif
 #ifndef ExeDir
   #define ExeDir "build\installer\RPTTS"
@@ -63,7 +66,7 @@ LicenseFile=LICENSE
 ; the transparency page: who made RPTTS, what Setup does, what happens to your data
 InfoBeforeFile=installer\before-you-install.rtf
 OutputDir=installer_output
-OutputBaseFilename=RPTTS-Setup-{#AppDisplay}
+OutputBaseFilename={#SetupName}
 SetupIconFile=rptts.ico
 UninstallDisplayIcon={app}\RPTTS.exe
 UninstallDisplayName=RPTTS (Beta)
@@ -150,6 +153,7 @@ Source: "g2p_worker\THIRD_PARTY_NOTICES.md"; DestDir: "{app}\g2p_worker"; Flags:
 Source: "setup_rvc.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "setup_engines.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "setup_languages.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "setup_common.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "requirements-rvc.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "requirements-chatterbox.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "requirements-pocket.txt"; DestDir: "{app}"; Flags: ignoreversion
@@ -170,14 +174,11 @@ Source: "https://github.com/astral-sh/uv/releases/download/{#UvVer}/uv-x86_64-pc
 [Icons]
 Name: "{group}\RPTTS"; Filename: "{app}\RPTTS.exe"; Comment: "Roleplay Text-to-speech (Beta)"
 Name: "{group}\RPTTS README"; Filename: "{app}\README.html"; Comment: "What RPTTS is, its voices, VB-CABLE, privacy, links and licences"
-Name: "{group}\Set up character voices"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; \
-  Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\setup_rvc.ps1"" -Installed -Pause"; WorkingDir: "{app}"; IconFilename: "{app}\RPTTS.exe"; \
+Name: "{group}\Set up character voices"; Filename: "{app}\RPTTS.exe"; Parameters: "--components rvc"; \
   Comment: "Sets up character voices (RVC); about 3 GB of downloads the first time"
-Name: "{group}\Set up voice engines"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; \
-  Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\setup_engines.ps1"" -Installed -Pause"; WorkingDir: "{app}"; IconFilename: "{app}\RPTTS.exe"; \
+Name: "{group}\Set up voice engines"; Filename: "{app}\RPTTS.exe"; Parameters: "--components"; \
   Comment: "Sets up Chatterbox, Pocket TTS, Qwen3-TTS or translation; asks which"
-Name: "{group}\Set up Japanese and Mandarin for Kokoro"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; \
-  Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\setup_languages.ps1"" -Installed -Pause"; WorkingDir: "{app}"; IconFilename: "{app}\RPTTS.exe"; \
+Name: "{group}\Set up Japanese and Mandarin for Kokoro"; Filename: "{app}\RPTTS.exe"; Parameters: "--components languages"; \
   Comment: "Sets up the reader Kokoro needs for its Japanese and Mandarin voices; about 300 MB"
 Name: "{group}\Get VB-CABLE (virtual microphone)"; Filename: "https://vb-audio.com/Cable/"
 Name: "{group}\Uninstall RPTTS"; Filename: "{uninstallexe}"
@@ -204,6 +205,8 @@ Type: filesandordirs; Name: "{app}\tools"
 Type: filesandordirs; Name: "{app}\uv-cache"
 Type: filesandordirs; Name: "{app}\models\rvc_base"
 Type: files; Name: "{app}\setup-*.log"
+Type: files; Name: "{app}\rptts-setup.lock"
+Type: files; Name: "{app}\.venv-*.rptts-setup.pending"
 Type: files; Name: "{app}\update_check_choice.txt"
 Type: filesandordirs; Name: "{app}\rvc_worker\__pycache__"
 Type: filesandordirs; Name: "{app}\tts_worker\__pycache__"
@@ -224,7 +227,7 @@ var
   GpuNote: TNewStaticText;
   FirstInstall, HasNvidia, VBCableAtStart, VBCableDownloaded, VBCableNewlyInstalled, DeleteUserData: Boolean;
   UpgradingVersion: Boolean;
-  VBCableProblem, SetupProblems: String;
+  VBCableProblem, SetupProblems, ComponentOutput: String;
 
 function YesNo(B: Boolean): String;
 begin
@@ -499,18 +502,28 @@ begin
   end;
 end;
 
-{ Runs one environment's setup in its own window, so its downloads can be watched. Skipped when the environment is
-  there and its setup files haven't changed since it was made. An update never starts one that isn't there. }
+procedure LogComponentOutput(const S: String; const Error, FirstLine: Boolean);
+begin
+  Log(S);
+  ComponentOutput := ComponentOutput + S + NL;
+  if Length(ComponentOutput) > 3000 then
+    Delete(ComponentOutput, 1, Length(ComponentOutput) - 3000);
+  if Copy(S, 1, 3) = '== ' then
+    WizardForm.StatusLabel.Caption := Copy(S, 4, 180);
+end;
+
+{ Run component setup with a hidden console and report its stages in the wizard. }
 procedure SetUpEnv(const Component, What, Venv, Script, Args, Files, Size, LogName: String);
 var
   Dir: String;
   Have: AnsiString;
-  Code, Show: Integer;
+  Code, Choice: Integer;
 begin
   if not WizardIsComponentSelected(Component) then
     Exit;
   Dir := ExpandConstant('{app}\') + Venv;
-  if DirExists(Dir) and LoadStringFromFile(Dir + '\rptts-setup.txt', Have) and (Trim(String(Have)) = SetupStamp(Files)) then begin
+  if FileExists(Dir + '\Scripts\python.exe') and not FileExists(Dir + '.rptts-setup.pending') and
+    LoadStringFromFile(Dir + '\rptts-setup.txt', Have) and (Trim(String(Have)) = SetupStamp(Files + ';setup_common.ps1')) then begin
     Log(What + ': already set up, and its setup files are unchanged.');
     Exit;
   end;
@@ -518,18 +531,35 @@ begin
     Log(What + ': not set up; an update doesn''t start that (run Setup again or use the Start menu).');
     Exit;
   end;
-  { an update must not take the keyboard from the game }
-  if WizardSilent then Show := SW_SHOWMINNOACTIVE else Show := SW_SHOWNORMAL;
-  WizardForm.StatusLabel.Caption := 'Setting up ' + What + ' (' + Size + ' the first time; see the PowerShell window)...';
-  Log('Setting up ' + What + ' (' + Script + ' ' + Args + ')');
-  if Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-      '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\') + Script + '" -Installed ' + Args,
-      ExpandConstant('{app}'), Show, ewWaitUntilTerminated, Code) and (Code = 0) then
-    Log(What + ': done.')
-  else begin
+  repeat
+    ComponentOutput := '';
+    WizardForm.StatusLabel.Caption := 'Setting up ' + What + ' (' + Size + ' the first time)...';
+    Log('Setting up ' + What + ' (' + Script + ' ' + Args + ')');
+    try
+      if ExecAndLogOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+          '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\') + Script + '" -Installed ' + Args,
+          ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code, @LogComponentOutput) and (Code = 0) then begin
+        Log(What + ': done.');
+        Exit;
+      end;
+    except
+      Code := -1;
+      ComponentOutput := AddPeriod(GetExceptionMessage);
+      Log(ComponentOutput);
+    end;
     Log(What + ': failed (code ' + IntToStr(Code) + ').');
-    SetupProblems := SetupProblems + '   ' + What + ' (what happened is in ' + LogName + ')' + NL;
-  end;
+    if WizardSilent then
+      Break;
+    repeat
+      Choice := TaskDialogMsgBox('Could not set up ' + What + '.',
+        'Check your internet connection, then retry. Cancel skips this component.',
+        mbError, MB_YESNOCANCEL, ['Retry Download', 'Details'], IDCANCEL);
+      if Choice = IDNO then
+        MsgBox('Exit code: ' + IntToStr(Code) + NL +
+          'Component log: ' + ExpandConstant('{app}\') + LogName + NL + NL + ComponentOutput, mbInformation, MB_OK);
+    until Choice <> IDNO;
+  until Choice <> IDYES;
+  SetupProblems := SetupProblems + '   ' + What + ' (what happened is in ' + LogName + ')' + NL;
 end;
 
 procedure InstallVBCable;
