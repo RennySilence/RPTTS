@@ -32,15 +32,52 @@ PROTOCOL = 1
 # converting, which the game needs. Set before anything that loads OpenMP is imported.
 os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
 os.environ.setdefault("KMP_BLOCKTIME", "0")
+# RPTTS session 39 (experimental AMD): in .venv-rvc-rocm (PyTorch built for ROCm) MIOpen looks its tuning results up
+# instead of searching again (RTTS sets where they are kept); see tts_worker/worker.py
+ROCM = os.environ.get("RPTTS_BACKEND") == "rocm" or sys.prefix.lower().rstrip("\\/").endswith("-rocm")
+if ROCM:
+    os.environ.setdefault("MIOPEN_FIND_MODE", "FAST")
+    os.environ.setdefault("MIOPEN_LOG_LEVEL", "3")
 
 
 def log(*parts):
     print(time.strftime("[%H:%M:%S]"), *parts, file=sys.stderr, flush=True)
 
 
+def hip_runtime():
+    """RPTTS session 39: the HIP runtime DLL (amdhip64_*.dll) a ROCm build of PyTorch has loaded (this process's
+    modules, else TheRock's wheel folders); None if there is none. Same as tts_worker/worker.py's."""
+    import ctypes
+    import glob
+    from ctypes import wintypes
+    try:
+        k32, psapi = ctypes.WinDLL("kernel32"), ctypes.WinDLL("psapi")
+        k32.GetCurrentProcess.restype = wintypes.HANDLE
+        psapi.EnumProcessModules.argtypes = (wintypes.HANDLE, ctypes.POINTER(ctypes.c_void_p), wintypes.DWORD,
+                                             ctypes.POINTER(wintypes.DWORD))
+        k32.GetModuleFileNameW.argtypes = (ctypes.c_void_p, wintypes.LPWSTR, wintypes.DWORD)
+        mods, need = (ctypes.c_void_p * 1024)(), wintypes.DWORD()
+        if psapi.EnumProcessModules(k32.GetCurrentProcess(), mods, ctypes.sizeof(mods), ctypes.byref(need)):
+            buf = ctypes.create_unicode_buffer(1024)
+            for h in mods[:min(1024, need.value // ctypes.sizeof(ctypes.c_void_p))]:
+                if h and k32.GetModuleFileNameW(h, buf, 1024) and \
+                        os.path.basename(buf.value).lower().startswith("amdhip64"):
+                    return buf.value
+    except Exception:
+        pass
+    import torch
+    site = os.path.dirname(os.path.dirname(torch.__file__))
+    for folder in (os.path.join(os.path.dirname(torch.__file__), "lib"), os.path.join(site, "_rocm_sdk_core", "bin"),
+                   os.path.join(site, "_rocm_sdk_core", "lib")):
+        found = sorted(glob.glob(os.path.join(folder, "amdhip64*.dll")))
+        if found:
+            return found[-1]
+    return None
+
+
 def blocking_cuda_waits():
     """CUDA by default spins a processor core while it waits for the graphics card. Sleep instead (same speed).
-    Must run before CUDA is first used. Best effort."""
+    Must run before CUDA is first used. Best effort. RPTTS session 39: a ROCm build gives HIP the same flag."""
     try:
         import ctypes
         import torch
@@ -49,8 +86,44 @@ def blocking_cuda_waits():
             os.path.isdir(lib) else None
         if name:
             ctypes.CDLL(os.path.join(lib, name)).cudaSetDeviceFlags(4)     # cudaDeviceScheduleBlockingSync
+        elif getattr(torch.version, "hip", None):
+            path = hip_runtime()
+            rc = ctypes.CDLL(path).hipSetDeviceFlags(ctypes.c_uint(4)) if path else "amdhip64 not found"
+            if rc:
+                log("HIP will busy-wait (%s)" % rc)
     except Exception as e:
         log("CUDA will busy-wait (%s)" % e)
+
+
+def gpu_build():
+    """"rocm" (AMD), "cuda" (NVIDIA) or "cpu": what this environment's PyTorch was built for."""
+    import torch
+    if getattr(torch.version, "hip", None):
+        return "rocm"
+    return "cuda" if torch.version.cuda else "cpu"
+
+
+def hip_device(torch):
+    """The AMD card to use (RPTTS_GPU_INDEX, else one this build has kernels for, most memory first), made current:
+    (index, architecture). A Ryzen's integrated graphics is never picked over a supported Radeon card."""
+    count = torch.cuda.device_count()
+    want = os.environ.get("RPTTS_GPU_INDEX", "").strip()
+    built = set(torch.cuda.get_arch_list() or [])
+    cards = []
+    for i in range(count):
+        p = torch.cuda.get_device_properties(i)
+        arch = (getattr(p, "gcnArchName", "") or "").split(":")[0]
+        cards.append((arch in built, p.total_memory, -i, i, arch))
+    pick = next((c for c in cards if c[3] == int(want)), max(cards)) if want.isdigit() else max(cards)
+    torch.cuda.set_device(pick[3])
+    GPU_INFO["arch_built"] = bool(pick[0])
+    if not pick[0]:
+        log("This PyTorch build has no kernels for %s (it has %s): set up its AMD build again for this card."
+            % (pick[4] or "this card", ", ".join(sorted(built)) or "none"))
+    return pick[3], pick[4]
+
+
+GPU_INFO = {}
 
 
 class Channel:
@@ -94,17 +167,29 @@ def pick_device(pref):
     import torch
     blocking_cuda_waits()
     pref = (os.environ.get("RTTS_RVC_DEVICE") or pref or "auto").lower()
+    build = gpu_build()
+    GPU_INFO.clear()
+    GPU_INFO.update(backend="cpu", build=build)
     if pref in ("auto", "cuda") and torch.cuda.is_available():
         try:
-            dev = torch.device("cuda:0")
+            if os.environ.get("RPTTS_GPU_FAULT") == "init":          # tests: a card that fails its test
+                raise RuntimeError("RPTTS_GPU_FAULT=init: simulated graphics card failure")
+            index, arch = hip_device(torch) if build == "rocm" else (0, "")
+            dev = torch.device("cuda", index)
             (torch.ones(8, device=dev) * 2).sum().item()          # make sure the driver really runs it
-            name = torch.cuda.get_device_name(0)
-            cap = torch.cuda.get_device_capability(0)
+            name = torch.cuda.get_device_name(index)
+            cap = torch.cuda.get_device_capability(index)
             half = cap >= (7, 0) and not fp32_only(name)
-            mem = torch.cuda.get_device_properties(0).total_memory / 1024 ** 3
+            mem = torch.cuda.get_device_properties(index).total_memory / 1024 ** 3
+            GPU_INFO.update(backend=build, gpu_index=index, gpu_count=torch.cuda.device_count())
+            if build == "rocm":            # (an AMD card: HIP behind the same "cuda" device type; never says "CPU")
+                GPU_INFO.update(arch=arch, hip=torch.version.hip)
+                return dev, half, "%s (ROCm %s, %s, %.0f GB, %s, experimental)" % (
+                    name, torch.version.hip, arch, mem, "fp16" if half else "fp32")
             return dev, half, "%s (CUDA %s, %.0f GB, %s)" % (name, torch.version.cuda, mem, "fp16" if half else "fp32")
         except Exception:
             log("CUDA is available but failed a test, using the processor:\n" + traceback.format_exc())
+            GPU_INFO["backend"] = "cpu-fallback"
     elif pref in ("auto", "cuda"):
         log("No CUDA GPU available to torch %s (CUDA build: %s); using the processor." % (torch.__version__,
                                                                                          torch.version.cuda))
@@ -126,7 +211,8 @@ class Worker:
         blocking_cuda_waits()
         return {"protocol": PROTOCOL,"python": sys.version.split()[0], "torch": torch.__version__,
                 "cuda_build": torch.version.cuda, "cuda_available": bool(torch.cuda.is_available()),
-                "stream": True, "pid": os.getpid()}
+                "stream": True, "pid": os.getpid(), "backend": gpu_build(),
+                "hip_build": getattr(torch.version, "hip", None)}
 
     def init(self, req):
         import basemodels
@@ -142,7 +228,7 @@ class Worker:
             self.conv = Converter(base_dir, dev, half)
         self.device_text = text
         log("Base models loaded on %s in %.2f s" % (text, self.conv.load_seconds))
-        return {"device": dev.type, "half": half, "device_text": text, "load_seconds": self.conv.load_seconds}
+        return dict(GPU_INFO, device=dev.type, half=half, device_text=text, load_seconds=self.conv.load_seconds)
 
     def load_voice(self, req):
         import numpy as np
@@ -219,7 +305,7 @@ class Worker:
         if self.conv is None or self.conv.voice is None:
             raise UserError("No character voice is loaded.")
         if self.conv.device.type != "cuda":
-            raise UserError("Streaming needs an NVIDIA graphics card (on the processor it is slower than real time).")
+            raise UserError("Streaming needs a graphics card (on the processor it is slower than real time).")
         if self.snac is None and snac_path:
             self.snac = snac_mod.load(snac_path, self.conv.device, self.conv.half)
         self.engine = None

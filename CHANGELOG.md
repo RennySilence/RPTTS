@@ -1,5 +1,30 @@
 # Changelog
 
+## RPTTS 0.9.3 (Beta)
+
+- **Translate into Spanish, Korean and Indonesian:** Translate my speech now also does English to Spanish, Korean
+  and Indonesian (OPUS-MT by the University of Helsinki, downloaded once when you pick the language), with the
+  dictionary, like the other languages. Pocket TTS speaks Korean and Indonesian with voices of their own, Qwen3-TTS
+  speaks Korean, eSpeak speaks both, and Kokoro's voices read Indonesian.
+- **Models and Languages** (Settings): see every voice model, language pack and voice engine with its size, install
+  or uninstall it, and choose whether RPTTS asks before a download.
+- **Pick what to install:** the installer offers Full, Lightweight (the voices that run on the processor) and
+  Custom, lets you choose the installation folder, and shows progress while it sets up each part.
+- **Speech muting rules:** leave out text you mark (for example between brackets) from speech.
+- **Dictionary libraries:** keep several dictionaries and switch between them; character profiles remember theirs.
+- **Interactive tutorial** (Info & guides): a short tour of the main window and Settings.
+- Start and Stop show clearly which one is active, and importing a character voice checks its index file.
+- **Experimental: AMD Radeon graphics cards.** Kokoro on the graphics card (DirectML, any recent Radeon), and
+  Chatterbox, Qwen3-TTS and character voices with AMD's PyTorch for Windows (Radeon RX 9000 / 7000 series). Not yet
+  tested on AMD hardware: see the README. Qwen3-TTS 1.7B int8 is slower than real time on AMD for now (its fast int8
+  code is for NVIDIA cards only); use the standard 1.7B or 0.6B there.
+- **RPTTS 0.9.3 AMD Experimental**, a separate test download for AMD Radeon owners who want to help test, is published
+  as a pre-release beside this one. It installs beside RPTTS (its own folder, settings and shortcuts), offers to copy
+  your settings and share your downloaded voices, and never updates itself. Everyone else: use the regular installer.
+  RPTTS's update check never offers a pre-release.
+- The Settings window fits 1366x768 screens and 1920x1080 at 150 % scaling again (its General page was a few pixels
+  too tall, more so on PCs with an AMD card).
+
 ## RPTTS 0.9.2 Hotfix 1 (Beta)
 
 - Failed language downloads show **Retry Download** and **Details**. RPTTS shows progress while downloading and

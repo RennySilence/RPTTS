@@ -35,8 +35,18 @@ MAX_LOG_BYTES = 5 * 1000 * 1000
 # (rtts_translate.py, translate_worker/worker.py: same pipe protocol, no PyTorch); "languages" (RPTTS 0.9.1) Kokoro's
 # Japanese and Mandarin readers (RTTS.KokoroReaders, g2p_worker/worker.py, set up by setup_languages.ps1)
 ENVIRONMENTS = {"chatterbox": ".venv-chatterbox", "pocket": ".venv-pocket", "qwen3": ".venv-qwen3tts",
-                "translate": ".venv-translate", "languages": ".venv-languages"}
+                "translate": ".venv-translate", "languages": ".venv-languages",
+                # RPTTS session 39 (experimental AMD, setup_amd.ps1): PyTorch built for ROCm, and Kokoro's DirectML
+                # worker (ort_worker/worker.py, rptts_dml.py). The character voices' one is in rtts_rvc.
+                "chatterbox-amd": ".venv-chatterbox-rocm", "qwen3-amd": ".venv-qwen3tts-rocm",
+                "kokoro-amd": ".venv-directml"}
 SETUP_SCRIPTS = {"languages": "setup_languages.ps1"}      # (the others: setup_engines.ps1 -Engine <id>)
+ROCM_ENVIRONMENTS = {"chatterbox-amd", "qwen3-amd"}
+AMD_SETUP = {"chatterbox-amd": "chatterbox", "qwen3-amd": "qwen3", "kokoro-amd": "kokoro"}   # setup_amd.ps1 -Engine
+# engine -> the engine id whose environment runs it instead (session 39: "chatterbox" -> "chatterbox-amd" on a PC
+# whose AMD card RPTTS uses); filled by RTTS (RTTS.apply_amd_choice), empty = every engine in its own environment
+ENV_CHOICE = {}
+ROCM_ENV = {}                  # more environment for a ROCm worker (MIOpen's cache folder ...), set by RTTS
 
 
 class TTSError(Exception):
@@ -60,7 +70,8 @@ class TTSWorker:
     def __init__(self, app_dir, engine, log_path, job_fn=None):
         self.app_dir = Path(app_dir)
         self.engine = engine
-        self.python_exe = self.app_dir / ENVIRONMENTS[engine] / "Scripts" / "python.exe"
+        self.env_key = ENV_CHOICE.get(engine) or engine        # session 39: the AMD build's environment, if chosen
+        self.python_exe = self.app_dir / ENVIRONMENTS[self.env_key] / "Scripts" / "python.exe"
         self.script = self.app_dir / "tts_worker" / "worker.py"
         self.log_path = Path(log_path)
         self.job_fn = job_fn
@@ -74,6 +85,8 @@ class TTSWorker:
         self.info = {}
         self.pid = None                     # the real worker process (the venv's python.exe is a launcher)
         self.extra_env = {}                 # more environment for the worker (the translation worker's OpenMP)
+        if self.env_key in ROCM_ENVIRONMENTS:
+            self.extra_env.update(ROCM_ENV, RPTTS_BACKEND="rocm")
         self.stream_rid = None              # RTTS Custom (session 7): the stream being made, and when anything of it
         self.stream_last = 0.0              # last arrived (the reader thread): stall_s() for Resource Protection
 
@@ -93,6 +106,10 @@ class TTSWorker:
         if what == "environment" and self.engine == "languages":
             return ("Kokoro's Japanese and Mandarin reader isn't set up yet: use Start menu > RPTTS > Set up Japanese "
                     "and Mandarin for Kokoro (from the source code: setup_languages.ps1).")
+        if what == "environment" and self.env_key in AMD_SETUP:
+            return ("The AMD build of this voice engine isn't set up yet: install it in Settings > Models and "
+                    "Languages > Show: Voice engines (from the source code: setup_amd.ps1 -Engine %s)."
+                    % AMD_SETUP[self.env_key])
         if what == "environment":
             return ("This voice engine isn't set up yet: use Start menu > RPTTS > Set up voice engines (from the "
                     "source code: setup_engines.ps1 -Engine %s)." % self.engine)

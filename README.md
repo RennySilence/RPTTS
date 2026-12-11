@@ -22,15 +22,23 @@ please support the original project too: star it, report bugs or contribute on G
 > **RPTTS is a beta.** Expect bugs and rough edges, and please report them on the
 > [Issues](https://github.com/RennySilence/RPTTS/issues) page. RPTTS is Windows only (10 or 11, 64-bit).
 
-**New in 0.9.2:** German and Arabic translation, more Pocket TTS languages, four audio filters, roleplay chat
-controls and an in-app Help & Support guide. See the [changelog](CHANGELOG.md#rptts-092-beta).
+**New in 0.9.3:** Spanish, Korean and Indonesian translation, Models and Languages (install or remove any voice,
+language or voice engine), a choice of what to install, speech muting rules, dictionary libraries, an interactive
+tutorial and experimental AMD Radeon support. See the [changelog](CHANGELOG.md#rptts-093-beta).
+
+> [!IMPORTANT]
+> **Two downloads, for two audiences.** Everyone should install **RPTTS** (`RPTTS-Setup-<version>.exe`, the
+> [latest release](https://github.com/RennySilence/RPTTS/releases/latest)). **RPTTS AMD Experimental**
+> (`RPTTS-Setup-<version>-AMD-Experimental.exe`, marked *Pre-release* on the
+> [Releases](https://github.com/RennySilence/RPTTS/releases) page) is a test build for owners of an AMD Radeon
+> graphics card who want to help test it: see [Testing on AMD graphics cards](#testing-on-amd-graphics-cards).
 
 ## Contents
 
 - [What RPTTS adds to RTTS](#what-rptts-adds-to-rtts)
 - [Transparency](#transparency): [built on RTTS](#built-on-rtts), [made with AI assistance](#made-with-ai-assistance),
   [your data](#your-data-no-data-collection), [when RPTTS uses the internet](#when-rptts-uses-the-internet)
-- [Install](#install), [VB-CABLE](#vb-cable-the-virtual-microphone), [Getting started](#getting-started)
+- [Install](#install), [Testing on AMD graphics cards](#testing-on-amd-graphics-cards), [VB-CABLE](#vb-cable-the-virtual-microphone), [Getting started](#getting-started)
 - [The voices](#the-voices), [Character voices](#character-voices-rvc), [Translate my speech](#translate-my-speech),
   [Output pitch](#output-pitch), [Audio filters](#audio-filters), [Roleplay chat](#roleplay-chat)
 - [Updating](#updating), [Uninstalling](#uninstalling), [Where RPTTS keeps things](#where-rptts-keeps-things)
@@ -116,8 +124,9 @@ Nothing else. RPTTS doesn't contact the original RTTS project or any server of m
 
 ## Install
 
-1. **Download** `RPTTS-Setup-<version>.exe` from the [Releases](https://github.com/RennySilence/RPTTS/releases/latest)
-   page. That page is the only official download (see [Only download RPTTS from here](#only-download-rptts-from-here)).
+1. **Download** `RPTTS-Setup-<version>.exe` from the [latest release](https://github.com/RennySilence/RPTTS/releases/latest)
+   (not the AMD Experimental pre-release, unless you are [testing on an AMD card](#testing-on-amd-graphics-cards)).
+   GitHub is the only official download (see [Only download RPTTS from here](#only-download-rptts-from-here)).
 2. **Check it (optional):** the release page lists the file's SHA-256 checksum. In PowerShell, in your Downloads
    folder, run `Get-FileHash RPTTS-Setup-<version>.exe` and compare.
 3. **Run it.** Windows may say "Windows protected your PC", because the installer isn't code-signed: click
@@ -138,11 +147,13 @@ The installer:
   | Pocket TTS | about 300 MB | about 700 MB |
   | Qwen3-TTS 0.6B and 1.7B (NVIDIA only) | about 3 GB | about 4.6 GB |
   | Translate my speech | about 40 MB | about 150 MB |
+  | Japanese and Mandarin for Kokoro | about 300 MB | about 450 MB |
 
-  **Recommended** sets up character voices, Chatterbox, Pocket TTS and translation; **Everything** adds Qwen3-TTS;
-  **Light** (picked for you when no NVIDIA graphics card is found) sets up Pocket TTS and translation. The voices
-  themselves download in RPTTS the first time you pick one. You can add any part later by running the installer
-  again;
+  **Full** sets up every part; **Lightweight** (picked for you when no NVIDIA graphics card is found) sets up only
+  what runs on the processor: Pocket TTS, translation and Kokoro's Japanese and Mandarin; **Custom** lets you tick
+  each part. Click a part to see what it does, the hardware it needs and its sizes. The voices themselves download in
+  RPTTS the first time you pick one. You can install or uninstall any part later in RPTTS (**Settings > Models and
+  Languages > Show: Voice engines**). Running the installer again (or an update) keeps the parts you have;
 - downloads [uv](https://github.com/astral-sh/uv) by Astral (about 20 MB, checked by SHA-256), which sets up the
   voice engines with a Python of their own (your PC doesn't need Python);
 - offers to download and install [VB-CABLE](#vb-cable-the-virtual-microphone) now, or later;
@@ -157,6 +168,25 @@ Translation models and Kokoro's pronunciation dictionaries are separate download
 click **Retry Download**. **Details** shows the error and setup output. Translation shows download progress and a
 preparation step. Kokoro's reader shows its current download or installation step. You can reopen component
 progress from **Info & guides > Voice engines on this PC**.
+
+## Testing on AMD graphics cards
+
+RPTTS 0.9.3 can run its voices on AMD Radeon graphics cards, but this hasn't been tried on AMD hardware yet. **RPTTS
+AMD Experimental** is a separate test build for volunteers with a Radeon card (RX 9000 / RX 7000 series for every
+voice engine; Kokoro on any recent Radeon):
+
+- It is published as a **pre-release** (`RPTTS-Setup-<version>-AMD-Experimental.exe`): it is never "Latest", and no
+  RPTTS ever offers it as an update.
+- It has everything RPTTS has, plus the AMD parts ticked for you on a PC with an AMD card. "AMD Experimental" follows
+  its version number everywhere.
+- It **installs beside RPTTS**, never over it: its own folder (`RPTTS-AMD`), settings (`%APPDATA%\RPTTS-AMD`), Start
+  menu folder, desktop shortcut and uninstall entry. On its first start it offers to copy your settings, profiles and
+  dictionaries and to share your downloaded voice models (no extra disk space). Run one RPTTS at a time.
+- It **doesn't check for updates**. When the test ends, uninstall it; your RPTTS stays as it is.
+
+Read the [AMD tester guide](docs/amd-testers.md) first: what to try, the AMD check (Start menu > RPTTS AMD
+Experimental > Check the AMD graphics card) and what to send back. If you don't have an AMD card, or just want to use
+RPTTS, install the regular RPTTS: it includes the same experimental AMD support, without the test build's extras.
 
 ## VB-CABLE: the virtual microphone
 
@@ -216,7 +246,9 @@ These come with RPTTS and need no extra setup.
 ### Voice engines RPTTS adds
 
 These run in their own Python environments, set up by the installer (or a Start menu shortcut). Chatterbox, Qwen3-TTS
-and character voices run best on an NVIDIA graphics card; Qwen3-TTS needs one.
+and character voices run best on an NVIDIA graphics card; Qwen3-TTS needs one. **Experimental:** on an AMD Radeon
+RX 9000 or RX 7000 card they can run with AMD's PyTorch for Windows, and Kokoro on the graphics card of any PC
+(Custom setup: "Experimental: AMD graphics card"; not yet tested on AMD cards by RPTTS's author).
 
 | Voice | What it is | Download |
 |---|---|---|
@@ -250,6 +282,7 @@ people were used.
 |---|---|
 | Any PC | Kokoro Best (natural), Pocket TTS (natural, on the processor), Piper or eSpeak (lightest). **Info & guides > Voice engines on this PC** shows which voices run on your PC. |
 | NVIDIA graphics card | Chatterbox Turbo (expressive, sound tags), Qwen3-TTS 1.7B or 1.7B int8 (most natural) |
+| AMD Radeon RX 9000 / RX 7000 (experimental) | Kokoro Best on the graphics card, Chatterbox Turbo, Qwen3-TTS 1.7B |
 | Lower FPS in Roblox while it speaks | A lighter voice: Chatterbox Nano, Qwen3-TTS 0.6B, Kokoro or Pocket TTS. Resource Protection suggests one when the card is overloaded. |
 
 ## Character voices (RVC)
@@ -287,8 +320,8 @@ by the character voice setup; only the voice model and its index are yours.
 
 Every voice engine works on its own. A character voice adds a second step that needs:
 
-- its own setup: about 3 GB to download, 4.9 GB on disk (part of the **Recommended** installation, or later with
-  **Set up character voices** in the Start menu);
+- its own setup: about 3 GB to download, 4.9 GB on disk (part of the **Full** installation, or later in
+  **Settings > Models and Languages > Show: Voice engines**);
 - about 1 GB of video memory while it is on (measured: 964 MB on an NVIDIA card, on top of the voice engine);
 - a moment longer before each message starts (a few hundredths of a second on an NVIDIA card).
 
@@ -325,11 +358,14 @@ and RPTTS speaks with the voice engine alone, using nothing for RVC.
 ### Import a character voice, step by step
 
 1. **Set up character voices once.** The installer does this when **Character voices (RVC)** is ticked (it is part of
-   **Recommended**); otherwise use **Start menu > RPTTS > Set up character voices**. The **Character voices** tab says
+   **Full**); otherwise install it in **Settings > Models and Languages > Show: Voice engines** (or Start menu >
+   RPTTS > Set up character voices). The **Character voices** tab says
    so when they aren't set up.
 2. **Put the `.pth` and its `.index` in one folder.** If the voice came as a `.zip`, unzip it first.
 3. In RPTTS, open the **Character voices** tab and click **Import...**, then pick the `.pth`. RPTTS finds the `.index`
-   next to it; if there is none or it can't tell which one belongs to the model, it asks whether you want to pick it.
+   next to it (only a valid index with vectors in it: an empty `trained_...` one is skipped); if there is none or it
+   can't tell which one belongs to the model, it asks whether you want to pick it. If the only index there is empty or
+   invalid, it says why and lets you pick another, import without one (Index strength goes to 0 %) or cancel.
 4. **Type a name** for the list. RPTTS checks and imports the files (a few seconds), picks the voice under
    **Character** and starts it (the first start takes a few seconds). The line under the controls then shows the model
    (for example `RVC v2 · 40 kHz · with index`) and what it runs on.
@@ -482,10 +518,13 @@ release notes once. You can close them and reopen the full offline history under
 
 If you are updating from 0.9.1C, the old update prompt may show **0.9.2.1**, the GitHub tag number for RPTTS **0.9.2**.
 
+Updates come only from the latest regular release: RPTTS never offers a pre-release such as RPTTS AMD Experimental,
+and the AMD Experimental test build never updates itself (install a newer test build by hand).
+
 ## Uninstalling
 
 Use **Windows Settings > Apps > Installed apps > RPTTS (Beta) > Uninstall** (or **Uninstall RPTTS** in the Start
-menu folder). It removes RPTTS and everything its setup added (the voice engines' environments, Python and uv), then
+menu folder). RPTTS AMD Experimental has its own entry and is uninstalled on its own. It removes RPTTS and everything its setup added (the voice engines' environments, Python and uv), then
 asks whether to also delete your downloaded voices, imported character voices and settings. Choose No to keep them
 for a reinstall. VB-CABLE is a separate program: uninstall it in Apps if you no longer need it.
 
@@ -495,6 +534,7 @@ for a reinstall. VB-CABLE is a separate program: uninstall it in Apps if you no 
 |---|---|
 | RPTTS, its voices and voice engines | `%LOCALAPPDATA%\Programs\RPTTS` (or the folder you chose); voices in `models` |
 | Settings, character profiles, dictionaries, error log | `%APPDATA%\RTTS-Custom` |
+| RPTTS AMD Experimental (test build) | `%LOCALAPPDATA%\Programs\RPTTS-AMD` and `%APPDATA%\RPTTS-AMD` |
 | Voice engine setup logs | `setup-*.log` in the RPTTS folder |
 | Installer log | `%TEMP%\Setup Log <date>.txt` |
 
@@ -505,7 +545,8 @@ The only official download is the [Releases](https://github.com/RennySilence/RPT
 Discord, YouTube or TikTok links, file hosts, download sites, Roblox games or other GitHub repositories.
 
 Signs of a fake: it asks for your Roblox password, cookie or 2-step code, tells you to turn off your antivirus, costs
-money, or comes as anything other than `RPTTS-Setup-<version>.exe`. **RPTTS never does any of that.** If you find a
+money, or comes as anything other than `RPTTS-Setup-<version>.exe` (or `RPTTS-Setup-<version>-AMD-Experimental.exe` from
+this repository's pre-release). **RPTTS never does any of that.** If you find a
 fake, please [open an issue](https://github.com/RennySilence/RPTTS/issues).
 
 ## Help & Support
@@ -579,6 +620,8 @@ include that file (check it first: it can contain file paths of your PC). See [R
 - The best voices are large downloads and need an NVIDIA graphics card (Qwen3-TTS can't run without one; Chatterbox
   runs on the processor too, but slowly).
 - Chatterbox is no longer maintained upstream.
+- AMD Radeon support is experimental and hasn't run on AMD hardware yet: parts may fail to load, be slow or sound
+  wrong. Qwen3-TTS 1.7B int8 is slower than real time on AMD for now. See the [AMD tester guide](docs/amd-testers.md).
 - Polish, Russian with Kokoro, and other languages a voice doesn't officially speak are experimental
   pronunciation. Voice engines that only speak English can't read Russian or Arabic letters.
 - Arabic is written without most vowels, and translations add only some vowel marks: Piper's Kareem, the only Arabic

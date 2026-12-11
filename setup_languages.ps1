@@ -80,8 +80,7 @@ function Find-Python($version) {
         Remove-VersionLinks
         $found = Find-OwnPython $version
         if (-not $found) {
-            & $uv python install $version --no-bin --no-registry
-            $code = $LASTEXITCODE
+            $code = Invoke-Watched $uv @("python", "install", $version, "--no-bin", "--no-registry") "Python $version"
             Remove-VersionLinks
             $found = Find-OwnPython $version
             if ($found -and $code -ne 0) {
@@ -106,8 +105,13 @@ function Find-Python($version) {
 }
 
 function Install-Packages($vpy, [string[]]$packages, $what) {
-    if ($uv) { & $uv pip install --python $vpy @packages } else { & $vpy -m pip install --disable-pip-version-check @packages }
-    if ($LASTEXITCODE -ne 0) { Fail "Installing $what failed. Check your internet connection, then $again." }
+    if ($uv) {
+        $code = Invoke-Watched $uv (@("pip", "install", "--python", $vpy) + $packages) $what
+    } else {
+        & $vpy -m pip install --disable-pip-version-check @packages
+        $code = $LASTEXITCODE
+    }
+    if ($code -ne 0) { Fail "Installing $what failed. Check your internet connection, then $again." }
 }
 
 Step "Japanese and Mandarin readers for Kokoro ($Venv, $Size the first time)"
@@ -119,12 +123,14 @@ if (-not (Test-Path $vpy)) {
     if (-not $py -and $Installed) { Fail "Couldn't download Python $Python. Check your internet connection, then $again." }
     if (-not $py) { Fail "Python $Python was not found, and uv isn't there to download it. Install uv (https://docs.astral.sh/uv/) or Python $Python." }
     Write-Host "Using $py"
+    Send-SetupProgress "install" -what "Creating the readers' environment"
     if ($uv -and -not $Installed) { & $uv venv --python $py $venvDir } else { & $py -m venv $venvDir }
     if ($LASTEXITCODE -ne 0) { Fail "Couldn't create $venvDir" }
 }
 Step "Downloading and installing the Japanese and Mandarin dictionary packages"
-Install-Packages $vpy @("-r", "$root\$Req") "the readers"
+Install-Packages $vpy @("-r", "$root\$Req") "the Japanese and Mandarin readers"
 Step "Checking the Japanese and Mandarin dictionaries"
+Send-SetupProgress "verify" -what "Checking the Japanese and Mandarin dictionaries"
 # (-W: jieba's first import warns about escape sequences in its own code, which is harmless but looks like an error)
 & $vpy -I -W ignore::SyntaxWarning -c "from misaki.cutlet import Cutlet; from misaki.zh import ZHG2P; Cutlet()(chr(26085)); ZHG2P()(chr(20320)); print('The Japanese and Mandarin readers are ready')"
 if ($LASTEXITCODE -ne 0) { Fail "The readers' environment doesn't work (see above)." }

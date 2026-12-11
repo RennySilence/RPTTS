@@ -143,6 +143,78 @@ MODELS = {
         home="https://github.com/Helsinki-NLP/Tatoeba-Challenge/tree/master/models/eng-ara",
         source_prefix=">>ara<<", styles=("zx", "xnum"), split="sentence", decode={"beam": 4}, disk_mb=86,
         ram_mb=130),
+    # RPTTS session 36: Spanish (session 37: the only Spanish model; MADLAD-400 3B and the Faster / Best choice were
+    # removed at the owner's request). Helsinki-NLP's OPUS-MT eng-spa (Tatoeba-MT "transformer", 6+6 layers,
+    # SentencePiece 32k per side, one shared 65k vocabulary; Tatoeba test BLEU 54.9 / chrF 0.721, its README), the
+    # Hugging Face port (Apache-2.0 on its card; the original Tatoeba release opus-2020-08-18 is CC BY 4.0), converted
+    # here to CTranslate2 int8 by recipe "hf-marian" like FuguMT (its 2020 weights file is PyTorch's legacy format:
+    # convert.read_torch_legacy). General Spanish, not tuned to Latin America, though it says "ustedes", "celular",
+    # "computadora"; some Spain words slip through ("coche", "gafas", "aparca"). One target language: no language token.
+    # Measured (session 36): float32 conversion = transformers 20/20 greedy lines (translate_parity.py), int8 17/20;
+    # translate_eval.py vs translate_lines.ES: greedy chrF 75.4 vs beam 4 73.5 (MADLAD-400 3B beam 2: 72.5), so greedy,
+    # like OPUS-MT zh (beam 4 also said "coger"); placeholders 7/7 both styles; 2 threads: 35 / 42 / 131 ms short /
+    # medium / long (MADLAD 0.89 / 1.11 / 3.4 s), 130 MB private memory loaded, 83 MB on disk.
+    "opus-mt-en-es": dict(
+        name="OPUS-MT (English to Spanish)", src="en", tgt="es", recipe="hf-marian", params="~78M",
+        files=_hf(("Helsinki-NLP/opus-mt-en-es", "5bc4493d463cf000c1f0b50f8d56886a392ed4ab"),
+                  "translate/downloads/opus-mt-en-es", [
+            ("pytorch_model.bin", 312087523, "befce0f620e8e63f83bbb7f0818eb51d541cba28057a7cc14b00466d85c4994c"),
+            ("config.json", 1473, "666ad3c2943674b6a789e311d221e44ec23e27f1bd9727930754bf773ec8e464"),
+            ("generation_config.json", 293, "837839ed0534a27084f9b980fc33f47729052dd89cb26cca7ac830765ed30e49"),
+            ("source.spm", 801636, "4dd547c24816a335e7b0b2e63376a8f1b3cbfc671eda5ab808dd44fdadaa8791"),
+            ("target.spm", 825924, "e236ee6d866b635c0142114f8647f39831f9d92534aa2aad75c942f6a78ad0e3"),
+            ("vocab.json", 1590040, "257f346d7a6b2ecceafcca8ba05648ce2fd68dfaf105fb0e913dca7198f3f6d5"),
+            ("tokenizer_config.json", 44, "9859e3f8f73e2f50ab3e5cc2de432645347432956df4772d33209a346dd97f3b"),
+            ("README.md", 2401, "7831f4fa1eda04c91a5aa7b57006db58355c78337a552c5ff0252d0c049710d8")]),
+        licence="Apache-2.0", author="Helsinki-NLP (University of Helsinki), OPUS-MT / Tatoeba-MT",
+        home="https://huggingface.co/Helsinki-NLP/opus-mt-en-es", source_prefix="",
+        styles=("xnum", "zx"), split="sentence", decode={"beam": 1}, disk_mb=83, ram_mb=130),
+    # RPTTS session 37: Korean. Helsinki-NLP's OPUS-MT tc-big eng-kor (Tatoeba-MT "transformer-big", 6+6 layers,
+    # d_model 1024, opusTCv20210807, 2022-07-28; CC BY 4.0). Its Hugging Face port (Helsinki-NLP/opus-mt-tc-big-en-ko,
+    # the model the owner named) has ONE vocabulary: the Korean one, shared by the encoder (model.shared [32001,
+    # 1024], separate_vocabs false), so 25,330 of the 32,000 English SentencePiece pieces have no id there and would
+    # be read as <unk> (measured on its vocab.json / source.spm, session 37). The original Marian release that card
+    # links ("sepvoc": separate source and target vocabularies, 32k each, plain-text files, encoder_Wemb /
+    # decoder_Wemb) is the same model with both vocabularies intact, so that is what is downloaded and converted:
+    # recipe "opus-mt" (convert.marian_text_vocab reads the plain-text vocabularies; each is checked against its own
+    # embedding). One target language: no language token. Tatoeba test BLEU 13.2 / chrF 0.332, FLORES-101 devtest
+    # 13.7 / 0.364 (its README; Korean scores low on these word-level metrics). Measured here (session 37, int8, 2
+    # threads): translate_eval.py vs translate_lines.KO greedy chrF 36.9 = beam 4 36.7 (38.3 with the lost sentence
+    # stops put back, rtts_translate.translate_message; greedy: casual / chat lines
+    # nearer, no retries, 20 % faster), placeholders 7/7 both styles, 12/12 dictionary words; 66 / 92 / 264 ms short /
+    # medium / long (77 / 113 / 298 with the 6-process game stand-in), load 0.4 s, 262 MB private memory loaded,
+    # 212 MB on disk (776 MB download, deleted after the conversion). translate_lang_check.py: honorifics right in
+    # polite lines, casual speech in commands / chat but politeness levels mix within a line; profanity translated
+    # (not softened); slang weak ("No cap" -> "모자는 없습니다").
+    "opus-mt-tc-big-en-ko": dict(
+        name="OPUS-MT tc-big (English to Korean)", src="en", tgt="ko", recipe="opus-mt", params="~210M",
+        files=[dict(name="translate/downloads/opus-mt-tc-big-en-ko.zip",
+                    url=TATOEBA + "eng-kor/opusTCv20210807-sepvoc_transformer-big_2022-07-28.zip",
+                    size=776413094, sha="41f771fa28e864428dd7589992867b2b6dfa402f1191670e818e019dddfceef7",
+                    unpack="translate/downloads/opus-mt-tc-big-en-ko")],
+        licence="CC BY 4.0", author="Helsinki-NLP (University of Helsinki), OPUS-MT / Tatoeba-MT",
+        home="https://huggingface.co/Helsinki-NLP/opus-mt-tc-big-en-ko",
+        source_prefix="", styles=("xnum", "zx"), split="sentence", decode={"beam": 1}, disk_mb=212, ram_mb=265),
+    # RPTTS session 38: Indonesian. Helsinki-NLP/opus-mt-en-id (OPUS-MT en-id opus-2019-12-18, Marian
+    # transformer-align 6+6, SentencePiece 32k per side, one shared 54,796-piece vocabulary that holds all but 9 / 23
+    # control-ish pieces of each side, checked in session 38). Licence: Apache-2.0 on the Hugging Face card (the
+    # original OPUS-MT release is CC BY 4.0; attribution to Helsinki-NLP either way). Tatoeba BLEU 38.3 / chrF 0.636
+    # (its card). One target language: no language token. Recipe "hf-marian" like Spanish.
+    "opus-mt-en-id": dict(
+        name="OPUS-MT (English to Indonesian)", src="en", tgt="id", recipe="hf-marian", params="~74M",
+        files=_hf(("Helsinki-NLP/opus-mt-en-id", "6e4c52d61a6b16fe3509b0267cbfec65011b860b"),
+                  "translate/downloads/opus-mt-en-id", [
+            ("pytorch_model.bin", 291146349, "55cf1d883321cfd3bcfc43ce37fa842fc01690c7cb05afaff0fc9ca2df15f859"),
+            ("config.json", 1381, "4d7c70eec8e533308818fdbe89db9c56a3163261aa0c07ccc8d1dca4c1e5bd9d"),
+            ("generation_config.json", 293, "d8826c233032ab2e70d024a30ba4de3af907f72d67ba79204f953b7f2e74ada5"),
+            ("source.spm", 795925, "e88300911c2c573ec5526777a1e84bae698d20925b82dcef9c7248bb0e537ed0"),
+            ("target.spm", 800687, "2a8fefe71c7f26cb0c6aa1b9f0cc0f8d18006b20fe41c547af7f25b9c8333465"),
+            ("vocab.json", 1257390, "efb902a7e49901c3dcdd4b2e079419a0b6ccead3fa2cabfc90820ce1ba66e157"),
+            ("tokenizer_config.json", 42, "1e1ea5d4fd5b329d2f4c9bec15f6c1e34cfbe7383b10f88fdff1db3508bd1e1f"),
+            ("README.md", 818, "b22576651af4091e2b7460f1a0a59b96ce24e2bbfeb4886941e7805d51db4a15")]),
+        licence="Apache-2.0", author="Helsinki-NLP (University of Helsinki), OPUS-MT",
+        home="https://huggingface.co/Helsinki-NLP/opus-mt-en-id", source_prefix="",
+        styles=("xnum", "zx"), split="sentence", decode={"beam": 1}, disk_mb=80, ram_mb=130),
 }
 # styles: placeholder styles in the order tried (PLACEHOLDER_STYLES says why these); split: "sentence" ("short" = a short message whole: measured, it
 # dropped sentences now and then); decode: beam size and options for the worker (OPUS-MT zh: greedy had the best
@@ -153,8 +225,15 @@ MODELS = {
 # voice's language or Voice > Into (session 8: any of these, whatever the voice speaks; Polish has no voice of its own)
 PAIRS = {("en", "ja"): "fugumt-en-ja", ("en", "zh"): "opus-mt-en-zh", ("en", "pl"): "opus-mt-en-pl",
          ("en", "it"): "opus-mt-en-it", ("en", "pt"): "opus-mt-en-pt", ("en", "ru"): "opus-mt-en-ru",
-         ("en", "de"): "opus-mt-en-de", ("en", "ar"): "opus-mt-en-ar"}
+         ("en", "de"): "opus-mt-en-de", ("en", "ar"): "opus-mt-en-ar", ("en", "es"): "opus-mt-en-es",
+         ("en", "ko"): "opus-mt-tc-big-en-ko",
+         ("en", "id"): "opus-mt-en-id"}
 SOURCE = "en"                               # what the player types (the only source language so far)
+
+def pair_models():
+    """[(target, model id)] of every model that translates from SOURCE, in the PAIRS order (one model per language
+    since session 37)."""
+    return [(tgt, mid) for (src, tgt), mid in PAIRS.items() if src == SOURCE]
 
 
 def model_for(lang):
@@ -163,6 +242,12 @@ def model_for(lang):
     if over and over in MODELS:
         return over
     return PAIRS.get((SOURCE, lang))
+
+
+def model_threads(mid, default):
+    """Processor threads for `mid`: the model's own number (`threads`; none sets one since MADLAD-400 left) unless
+    RTTS asked for something other than the usual THREADS (tests, translate_bench.py)."""
+    return MODELS[mid].get("threads", default) if default == THREADS else default
 
 
 def model_dir(models_root, mid):
@@ -282,7 +367,7 @@ def restore(output, slots, style):
 # ----------------------------------------------------------------------------------------------- the dictionary
 DICT_FORMAT = "rtts-translation-dictionary"
 DICT_VERSION = 1
-DICT_LANGUAGES = ("all", "ja", "zh", "pl", "it", "pt", "ru", "de", "ar", "en")   # "all" = every language that is translated (not English passthrough)
+DICT_LANGUAGES = ("all", "ja", "zh", "pl", "it", "pt", "ru", "de", "ar", "es", "ko", "id", "en")   # "all" = every language that is translated (not English passthrough)
 MAX_ENTRIES = 2000
 MAX_TERM = 80
 MAX_REPLACEMENT = 200
@@ -336,6 +421,8 @@ class Dictionary:
         self.entries = []
         self.skipped = 0
         self.lock = threading.Lock()
+        self.name = None                   # session 29: its library name (written into the file; None = not saved)
+        self.lib_id = None
 
     def load(self):
         """Read the file (a missing file is an empty dictionary; unusable entries are skipped and counted)."""
@@ -354,7 +441,7 @@ class Dictionary:
     def _parse(data):
         items = data.get("entries") if isinstance(data, dict) else data
         if not isinstance(items, list):
-            raise DictionaryError("This isn't an RTTS translation dictionary (no entry list).")
+            raise DictionaryError("This isn't an RPTTS translation dictionary (no entry list).")
         merged, skipped = {}, 0
         for item in items[:MAX_ENTRIES * 2]:
             try:
@@ -365,9 +452,15 @@ class Dictionary:
             merged[entry_key(e)] = e                  # a later duplicate wins
         return _sorted(list(merged.values())[:MAX_ENTRIES]), skipped + max(0, len(items) - MAX_ENTRIES * 2)
 
-    def save(self):
+    def _data(self):
         with self.lock:
             data = {"format": DICT_FORMAT, "version": DICT_VERSION, "entries": list(self.entries)}
+        if self.name:
+            data["name"] = self.name           # (older versions ignore it)
+        return data
+
+    def save(self):
+        data = self._data()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_name(self.path.name + ".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), "utf-8")
@@ -404,8 +497,7 @@ class Dictionary:
         return added, updated, skipped + over
 
     def export_file(self, path):
-        with self.lock:
-            data = {"format": DICT_FORMAT, "version": DICT_VERSION, "entries": list(self.entries)}
+        data = self._data()
         Path(path).write_text(json.dumps(data, ensure_ascii=False, indent=2), "utf-8")
         return len(data["entries"])
 
@@ -419,6 +511,265 @@ class Dictionary:
         own = {e["term"].casefold() for e in entries if e["language"] == lang}
         return [e for e in entries if e["language"] == lang
                 or (e["language"] == "all" and e["term"].casefold() not in own)]
+
+
+# ------------------------------------------------------------------------------------ the dictionary library
+# Session 29: several named dictionaries. The index `dictionary_library.json` (data folder) lists them in order with
+# the active one; each dictionary is its own file in the old format (+ "name"). The Default dictionary IS the old
+# `translation_dictionary.json` (nothing is copied or moved: older RPTTS versions still read it); new ones go to
+# `dictionaries\<id>.json`. A missing / unreadable index is rebuilt from the files (an unreadable one is kept as
+# .bad first), so a library never loses a dictionary file. Character profiles name a dictionary by its id.
+LIBRARY_FORMAT = "rptts-dictionary-library"
+LIBRARY_FILE = "dictionary_library.json"
+DEFAULT_FILE = "translation_dictionary.json"
+DICT_FOLDER = "dictionaries"
+DEFAULT_ID = "default"
+MAX_DICTIONARIES = 100
+MAX_NAME = 40
+ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+
+
+def clean_name(name):
+    """A dictionary name checked and tidied, or DictionaryError."""
+    n = re.sub(r"\s+", " ", str(name or "")).strip()
+    if not n or len(n) > MAX_NAME or re.search(r"[\x00-\x1f]", n):
+        raise DictionaryError("the name must be 1-%d characters" % MAX_NAME)
+    return n
+
+
+def _write_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), "utf-8")
+    os.replace(tmp, path)
+
+
+class DictionaryLibrary:
+    """The player's named dictionaries (create, rename, duplicate, delete, switch, import / export one).
+    `current` is the active Dictionary; the app reads it at Enter (`for_language`)."""
+
+    def __init__(self, data_dir):
+        self.root = Path(data_dir)
+        self.index_path = self.root / LIBRARY_FILE
+        self.items = []                    # [{"id", "name", "file"}] in the player's order
+        self.active = DEFAULT_ID
+        self.current = None
+        self.notes = []                    # load problems for the error log (no chat text)
+
+    # ---- files
+    def path_of(self, item):
+        return self.root / item["file"]
+
+    def get(self, did):
+        return next((x for x in self.items if x["id"] == did), None)
+
+    def find_name(self, name):
+        key = str(name or "").strip().casefold()
+        return next((x for x in self.items if x["name"].casefold() == key), None)
+
+    def names(self):
+        return [x["name"] for x in self.items]
+
+    def _safe_file(self, f):
+        """A relative file inside the data folder (an index entry pointing elsewhere is not used)."""
+        f = str(f or "").replace("\\", "/")
+        if f == DEFAULT_FILE:
+            return f
+        m = re.fullmatch(DICT_FOLDER + r"/([a-z0-9][a-z0-9-]{0,39})\.json", f)
+        return f if m else None
+
+    def _file_name(self, path):
+        try:
+            data = json.loads(path.read_text("utf-8-sig"))
+            return clean_name(data.get("name")) if isinstance(data, dict) else None
+        except (OSError, ValueError, DictionaryError):
+            return None
+
+    def _rebuild(self):
+        """The library from the files on disk: Default first, then every dictionaries\\*.json."""
+        items = [{"id": DEFAULT_ID, "name": self._file_name(self.root / DEFAULT_FILE) or "Default",
+                  "file": DEFAULT_FILE}]
+        folder = self.root / DICT_FOLDER
+        for p in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+            did = p.stem.lower()
+            if not ID_RE.match(did) or did == DEFAULT_ID or p.stem != did:
+                continue
+            items.append({"id": did, "name": self._file_name(p) or did, "file": "%s/%s.json" % (DICT_FOLDER, did)})
+        return items
+
+    def load(self):
+        """Read the index (first run: the old dictionary becomes "Default") and the active dictionary."""
+        self.notes = []
+        data = None
+        try:
+            data = json.loads(self.index_path.read_text("utf-8-sig"))
+            if not isinstance(data, dict) or not isinstance(data.get("dictionaries"), list):
+                raise ValueError("no dictionary list")
+        except FileNotFoundError:
+            data = None
+        except (OSError, ValueError) as e:
+            self.notes.append("dictionary library index unreadable (%s): rebuilt from the files" % type(e).__name__)
+            try:
+                os.replace(self.index_path, self.index_path.with_name(LIBRARY_FILE + ".bad"))
+            except OSError:
+                pass
+            data = None
+        items, seen_ids, seen_names = [], set(), set()
+        for it in (data or {}).get("dictionaries", []) if data else []:
+            if not isinstance(it, dict):
+                continue
+            did = str(it.get("id") or "")
+            f = self._safe_file(it.get("file"))
+            try:
+                name = clean_name(it.get("name"))
+            except DictionaryError:
+                name = did
+            if not ID_RE.match(did) or did in seen_ids or not f or (f == DEFAULT_FILE) != (did == DEFAULT_ID):
+                continue
+            base, k = name, 2
+            while name.casefold() in seen_names:
+                name, k = "%s (%d)" % (base[:MAX_NAME - 5], k), k + 1
+            seen_ids.add(did)
+            seen_names.add(name.casefold())
+            items.append({"id": did, "name": name, "file": f})
+        if not items:
+            items = self._rebuild()
+        self.items = items[:MAX_DICTIONARIES]
+        want = str((data or {}).get("active") or DEFAULT_ID)
+        self.active = want if self.get(want) else self.items[0]["id"]
+        if data is None:
+            self.save_index()
+        return self.open(self.active)
+
+    def save_index(self):
+        _write_json(self.index_path, {"format": LIBRARY_FORMAT, "version": 1, "active": self.active,
+                                      "dictionaries": [dict(x) for x in self.items]})
+
+    def open(self, did):
+        """Make `did` the active dictionary (loaded from its file). Returns the number of skipped entries."""
+        item = self.get(did)
+        if item is None:
+            raise DictionaryError("That dictionary isn't in the library any more.")
+        d = Dictionary(self.path_of(item))
+        d.name = item["name"]
+        d.lib_id = item["id"]
+        skipped = 0
+        try:
+            _n, skipped = d.load()
+        except DictionaryError as e:
+            self.notes.append("dictionary %s: %s" % (item["id"], e))
+        self.current = d
+        if self.active != did:
+            self.active = did
+            self.save_index()
+        return skipped
+
+
+    # ---- management
+    def _new_id(self):
+        import uuid
+        while True:
+            did = "d" + uuid.uuid4().hex[:8]
+            if not self.get(did) and not (self.root / DICT_FOLDER / (did + ".json")).exists():
+                return did
+
+    def unique_name(self, name):
+        base = clean_name(name)
+        n, k = base, 2
+        while self.find_name(n):
+            suffix = " (%d)" % k
+            n, k = base[:MAX_NAME - len(suffix)] + suffix, k + 1
+        return n
+
+    def _check_name(self, name, exclude=None):
+        n = clean_name(name)
+        other = self.find_name(n)
+        if other is not None and other is not exclude:
+            raise DictionaryError("there is already a dictionary called %s" % other["name"])
+        return n
+
+    def create(self, name, entries=()):
+        """A new dictionary file (entries already cleaned). Returns its id; it is not made active."""
+        if len(self.items) >= MAX_DICTIONARIES:
+            raise DictionaryError("The library is full (%d dictionaries)." % MAX_DICTIONARIES)
+        n = self._check_name(name)
+        did = self._new_id()
+        item = {"id": did, "name": n, "file": "%s/%s.json" % (DICT_FOLDER, did)}
+        _write_json(self.path_of(item), {"format": DICT_FORMAT, "version": DICT_VERSION, "name": n,
+                                         "entries": list(entries)})
+        self.items.append(item)
+        self.save_index()
+        return did
+
+    def rename(self, did, name):
+        item = self.get(did)
+        if item is None:
+            raise DictionaryError("That dictionary isn't in the library any more.")
+        item["name"] = self._check_name(name, exclude=item)
+        self.save_index()
+        if self.current is not None and self.current.lib_id == did:
+            d = self.current
+        else:
+            d = Dictionary(self.path_of(item))
+            try:
+                d.load()
+            except DictionaryError:
+                return item["name"]            # an unreadable file is left as it is (the index has the name)
+        d.name = item["name"]
+        if d.path.exists():                    # (a Default that was never saved stays unwritten)
+            d.save()
+        return item["name"]
+
+    def entries_of(self, did):
+        if self.current is not None and self.current.lib_id == did:
+            with self.current.lock:
+                return list(self.current.entries)
+        item = self.get(did)
+        d = Dictionary(self.path_of(item))
+        d.load()
+        return list(d.entries)
+
+    def duplicate(self, did, name):
+        return self.create(name, self.entries_of(did))
+
+    def delete(self, did):
+        """Remove a dictionary and its file (never the last one). If it was active, the first one left opens."""
+        item = self.get(did)
+        if item is None:
+            return
+        if len(self.items) <= 1:
+            raise DictionaryError("The library needs at least one dictionary.")
+        self.items.remove(item)
+        if self.active == did:
+            self.active = self.items[0]["id"]
+            self.open(self.active)
+        self.save_index()
+        try:
+            self.path_of(item).unlink()
+        except FileNotFoundError:
+            pass
+
+    def import_new(self, path):
+        """A dictionary file added as a new dictionary (its own name, else the file's). Returns (id, skipped)."""
+        try:
+            data = json.loads(Path(path).read_text("utf-8-sig"))
+        except (OSError, ValueError) as e:
+            raise DictionaryError("That file couldn't be read as a dictionary (%s)." % e)
+        entries, skipped = Dictionary._parse(data)
+        name = None
+        if isinstance(data, dict):
+            try:
+                name = clean_name(data.get("name"))
+            except DictionaryError:
+                name = None
+        if not name:
+            name = re.sub(r"[_]+", " ", Path(path).stem)[:MAX_NAME].strip() or "Imported"
+        return self.create(self.unique_name(name), entries), skipped
+
+    def export(self, did, path):
+        d = Dictionary(path)
+        d.entries, d.name = self.entries_of(did), self.get(did)["name"]
+        return d.export_file(path)
 
 
 def term_pattern(e):
@@ -471,10 +822,17 @@ NOT_CYRILLIC = re.compile("[Ͱ-Ͽ֐-׿؀-ۿ฀-๿ᄀ-ᇿ가-힯]")
 # (RPTTS 0.9.2 phase 1) Arabic: every script FOREIGN_SCRIPT lists but Arabic. A target with its own script: the
 # script rule leaves that script out, and mostly Latin letters = English left untranslated
 NOT_ARABIC = re.compile("[Ͱ-ϿЀ-ԯ֐-׿฀-๿ᄀ-ᇿ가-힯]")
-OWN_SCRIPT = {"ru": NOT_CYRILLIC, "ar": NOT_ARABIC}
+# (session 37) Korean: Hangul (syllables and jamo) belongs; every other script FOREIGN_SCRIPT lists does not, nor
+# kana or Han characters (conversational Korean has no Hanja; a Japanese / Chinese word = a broken sentence)
+NOT_HANGUL = re.compile("[Ͱ-ϿЀ-ԯ֐-׿؀-ۿ฀-๿぀-ヿ㐀-䶿一-鿿ｦ-ﾟ]")
+HANGUL = {"ko"}
+OWN_SCRIPT = {"ru": NOT_CYRILLIC, "ar": NOT_ARABIC, "ko": NOT_HANGUL}
 # letters per English letter below which a sentence of 30+ letters lost a clause (default 0.4): Arabic writes most
-# vowels as nothing (measured: median 0.82, a correct line 0.46)
-SHORT_RATIO = {"ar": 0.25}
+# vowels as nothing (measured: median 0.82, a correct line 0.46); (session 37) Korean packs a syllable into one
+# character (translate_eval.py, lines of 30+ letters: references median 0.42, lowest 0.32; OPUS-MT output lowest
+# 0.27, "The meeting has been moved to three o'clock..." -> "회의는 내일 오후 3시로 연기됐다.": 0.4 sent 3 of them back
+# to English)
+SHORT_RATIO = {"ar": 0.25, "ko": 0.15}
 LOOP = re.compile(r"(.{2,8}?)\1{2,}|(.)\2{4,}")
 LOOP_WORDS = re.compile(r"(.{6,24}?)\1{2,}")            # (a Latin-script target: words are longer than CJK units)
 RETRY = {"beam": 1, "repetition_penalty": 1.3, "no_repeat_ngram_size": 3}
@@ -554,7 +912,7 @@ def suspect(out, src, lang=None):
         return "short"
     # (session 8) a language written with spaces: Latin script (Polish, Italian, Portuguese) or Cyrillic (Russian)
     if lang not in (None, SOURCE) and lang not in NO_SPACE:
-        if CJK.search(out):
+        if lang not in HANGUL and CJK.search(out):
             return "script"
         if LOOP_WORDS.search(core) and not LOOP_WORDS.search(src_core):   # "Wycofać się! Wycofać się! Wycofać się!"
             return "loop"
@@ -699,7 +1057,7 @@ FULL_MARKS = {"?": "\uff1f", "!": "\uff01", ".": "\u3002", "\u2026": "\u2026"}
 TRAILING_MARK = re.compile("[\u3002\uff01\uff1f!?.\u2026\uff0e\u300d\u300f)\uff09\"'\u201d\u2019]\\s*$")
 
 
-def end_mark(result, english):
+def end_mark(result, english, full=True):
     """Japanese / Chinese: when the English sentence ended with . ? ! or ... and its translation lost the mark
     (OPUS-MT zh often does), add the full-width one: joined without spaces, "我饿死了" + "之后想吃点东西吗?" otherwise read
     as one run-on sentence, and the voice needs the stop to pause."""
@@ -707,7 +1065,12 @@ def end_mark(result, english):
     if not m or TRAILING_MARK.search(result):
         return result
     mark = m.group(1)
+    if not full:                                 # (session 37, Korean: its own . ? ! as typed)
+        return result.rstrip() + ("..." if mark in ("...", "\u2026") else mark[-1])
     return result.rstrip() + FULL_MARKS.get("\u2026" if mark == "..." else mark[-1], "\u3002")
+
+
+SUBTITLE_DASH = re.compile(r"^\s*[-\u2013\u2014]\s+")     # (session 37) "- 괜찮아?" (a dialogue line in subtitles)
 
 
 def clean_output(text):
@@ -854,6 +1217,12 @@ def translate_message(text, lang, entries, run, styles=STYLE_ORDER, split="sente
         for u in units:
             if u.result and u.how != "copy":
                 u.result = italian_accents(u.result, u.text, [u.term_text(a, b, e) for a, b, e in u.terms])
+    if lang == "ko":                             # (session 37) OPUS-MT ko starts some lines with a subtitle dash
+        for u in units:                          #   ("Chill out dude" -> "- 진정해"): never spoken, so dropped
+            if u.result and u.how != "copy" and not SUBTITLE_DASH.match(u.text):
+                u.result = SUBTITLE_DASH.sub("", u.result, count=1)
+            if u.result and u.how != "copy":     #   and drops some sentences' stop ("깊진 않아 괜찮아?"): put back
+                u.result = end_mark(u.result, u.text, full=False)
     joiner = "" if lang in NO_SPACE else " "
     if lang in NO_SPACE:                         # a sentence that lost its full stop / ? / ! gets it back
         for u in units:
@@ -1064,9 +1433,10 @@ class Translator:
         self._set("loading", mid)
         if self.worker is None or not self.worker.alive():
             self._start()
+        m = MODELS[mid]
         reply = self.worker.request({"cmd": "load", "model_dir": str(model_dir(self.models_root, mid)),
-                                     "threads": self.threads, "prefix": MODELS[mid]["source_prefix"]},
-                                    timeout=LOAD_TIMEOUT)[0]
+                                     "threads": model_threads(mid, self.threads), "prefix": m["source_prefix"],
+                                     "suffix": m.get("source_suffix", "")}, timeout=LOAD_TIMEOUT)[0]
         self.loaded = mid
         self.count_since_load = 0
         stats = reply.get("stats") or {}
@@ -1095,7 +1465,8 @@ class Translator:
         calls = {"calls": 0, "worker_ms": 0.0, "cpu_ms": 0.0, "tok_in": 0, "tok_out": 0, "limit": 0}
 
         def run(texts, options=None):
-            req = dict(m.get("decode") or {}, cmd="translate", texts=texts, prefix=m["source_prefix"])
+            req = dict(m.get("decode") or {}, cmd="translate", texts=texts, prefix=m["source_prefix"],
+                       suffix=m.get("source_suffix", ""))
             req.update(options or {})
             reply = self.worker.request(req, timeout=REQUEST_TIMEOUT)[0]
             calls["calls"] += 1

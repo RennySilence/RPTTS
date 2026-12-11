@@ -17,6 +17,17 @@ RPTTS 0.9.2:
   voices of its own). Its voices are Russian recordings made for RPTTS (models/pocket-voices/ru/<voice>.wav), turned
   into states once like the Japanese ones. It reads Cyrillic only (its card: Latin letters and digits aren't
   supported), so digits are written out as Russian words and Latin letters are spelled in Cyrillic first (ru_text).
+RPTTS session 37:
+- "ko": seastar105/pocket-tts-korean-100m (CC BY 4.0, a community Korean model distilled from its author's 24-layer
+  teacher, voice cloning, no voices of its own). Its voices are Korean recordings made for RPTTS
+  (models/pocket-voices/ko/<voice>.wav), like the Russian ones. Its card: English reading is very poor and numbers
+  weren't evaluated, so digits are written out as Korean words first (ko_text).
+RPTTS session 38:
+- "id": anak10thn/pocket-tts-indonesian, its 6-layer student (CC BY 4.0, a community Indonesian model distilled from
+  its author's 24-layer teacher, voice cloning). Its voices are the four Common Voice Indonesian prompts its author
+  picked (CC0; models/pocket-voices/id/<voice>.wav). As its card says: EOS threshold -6.0 (EOS), digits and "!" are
+  out of its vocabulary (id_text writes numbers as Indonesian words and keeps only what its tokenizer knows), and a
+  generation now and then comes back silent (retried once with the threshold nudged to -5.0: SILENT_RETRY).
 Voices of another language than English are "<language>/<voice>" ("it/giovanni", "ja/female_01").
 
 Model folder layout (made by RTTS's downloader):
@@ -26,11 +37,16 @@ Model folder layout (made by RTTS's downloader):
     <model_dir>/german/..., <model_dir>/portuguese/... (as italian)
     <model_dir>/russian/config.yaml, model_fast.safetensors, tokenizer.model (+ embeddings/<voice>.safetensors, made
     from <model_dir>/../pocket-voices/ru/<voice>.wav)
+    <model_dir>/korean/korean.yaml, model.safetensors, tokenizer.model (+ embeddings/<voice>.safetensors, made from
+    <model_dir>/../pocket-voices/ko/<voice>.wav)
+    <model_dir>/indonesian/indonesian_6l.yaml, 6l/model.safetensors, tokenizer.model (+ embeddings/<voice>.safetensors,
+    made from <model_dir>/../pocket-voices/id/<voice>.wav)
 """
 
 import os
 import re
 import threading
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -40,6 +56,8 @@ from .base import BaseEngine, Timer, apply_tags
 REPO = "kyutai/pocket-tts-without-voice-cloning"
 JA_REPO = "takuma104/pocket-tts-ja-cc"
 RU_REPO = "ArtShtorm/Shtorm-PocketTTS-RU"
+KO_REPO = "seastar105/pocket-tts-korean-100m"
+ID_REPO = "anak10thn/pocket-tts-indonesian"
 
 # (id, label): voices with licences that allow reuse (CC BY 4.0 / CC0 / Kyutai's own recordings); see
 # THIRD_PARTY_NOTICES.md. Labels say what they sound like.
@@ -67,13 +85,32 @@ PT_VOICES = [("rafael", "Rafael (male)")] + VOICES
 # Russian: recordings made for RPTTS with Qwen3-TTS 1.7B's speakers speaking Russian
 RU_VOICES = [("vivian", "Vivian (female)"), ("serena", "Serena (female)"), ("sohee", "Sohee (female)"),
              ("ryan", "Ryan (male)"), ("aiden", "Aiden (male)"), ("uncle_fu", "Uncle Fu (male)")]
+# Korean (session 37): the same kind of recordings, Qwen3-TTS 1.7B's speakers speaking Korean (Sohee natively)
+KO_VOICES = [("sohee", "Sohee (female)"), ("vivian", "Vivian (female)"), ("serena", "Serena (female)"),
+             ("ryan", "Ryan (male)"), ("aiden", "Aiden (male)"), ("uncle_fu", "Uncle Fu (male)")]
+# Indonesian (session 38): Common Voice 22.0 Indonesian prompts (CC0), two women and two men (median pitch 262 / 192
+# and 112 / 122 Hz)
+ID_VOICES = [("cv_female_a", "Speaker A (female)"), ("cv_female_b", "Speaker B (female)"),
+             ("cv_male_a", "Speaker C (male)"), ("cv_male_b", "Speaker D (male)")]
 # language code -> (Pocket's folder / language name, voices)
 LANGUAGES = {"en": ("english", VOICES), "it": ("italian", IT_VOICES), "ja": ("japanese", JA_VOICES),
-             "de": ("german", DE_VOICES), "pt": ("portuguese", PT_VOICES), "ru": ("russian", RU_VOICES)}
-CONFIG_FILE = {"ja": "japanese.yaml", "ru": "config.yaml"}   # models that aren't Pocket's own languages
+             "de": ("german", DE_VOICES), "pt": ("portuguese", PT_VOICES), "ru": ("russian", RU_VOICES),
+             "ko": ("korean", KO_VOICES), "id": ("indonesian", ID_VOICES)}
+CONFIG_FILE = {"ja": "japanese.yaml", "ru": "config.yaml", "ko": "korean.yaml",     # models that aren't Pocket's own
+               "id": "indonesian_6l.yaml"}
+PACKED_VOICES = ("ru", "ko", "id")  # voices packed with RPTTS: models/pocket-voices/<language>/<voice>.wav
+# (session 38) the end-of-speech threshold a model's card asks for (none = its config's / Pocket's own)
+EOS = {"id": -6.0}
+# (session 38) models whose card says a generation can come back silent: (threshold for the one retry, the seconds of
+# quiet start after which the generation counts as silent and is stopped). Audio is held back only while it is quiet.
+SILENT_RETRY = {"id": (-5.0, 2.0)}
+SILENT_PEAK = 0.03                  # a piece whose peak is under this (-30 dBFS) is quiet
+MAX_CHARS_S = 35.0                  # a take faster than this many letters a second stopped too soon (measured 12-22;
+HOLD_S = 0.4                        # the broken one 237: 0.3 s); at most this much audio is held back to check it
 WARM_TEXT = {"it": "Ciao, questa è una breve prova.", "ja": "こんにちは、これは短いテストです。",
              "de": "Hallo, das ist ein kurzer Test.", "pt": "Olá, este é um teste rápido.",
-             "ru": "Привет, это короткая проверка."}
+             "ru": "Привет, это короткая проверка.", "ko": "안녕하세요, 짧은 테스트입니다.",
+             "id": "Halo, ini tes singkat."}
 
 
 class Engine(BaseEngine):
@@ -92,7 +129,8 @@ class Engine(BaseEngine):
         quantize = bool(self.options.get("quantize")) and device == "cpu"
         if code in CONFIG_FILE:    # (not one of Pocket's own languages: its config comes with the model)
             self.model = TTSModel.load_model(config=str(root / self.lang / CONFIG_FILE[code]),
-                                             temp=self.options.get("temperature"), quantize=quantize)
+                                             temp=self.options.get("temperature"), quantize=quantize,
+                                             eos_threshold=EOS.get(code))
         else:
             self.model = TTSModel.load_model(language=self.lang, temp=self.options.get("temperature"),
                                              quantize=quantize)
@@ -102,8 +140,8 @@ class Engine(BaseEngine):
             self.model.to("cuda")
         self.states = {}
         self.voice_dir = root / self.lang / "embeddings"
-        # (Russian: the recordings packed with RPTTS, next to the model folder)
-        self.wav_dir = root.parent / "pocket-voices" / "ru" if code == "ru" else root / self.lang / "voices"
+        # (Russian, Korean, Indonesian: the recordings packed with RPTTS, next to the model folder)
+        self.wav_dir = root.parent / "pocket-voices" / code if code in PACKED_VOICES else root / self.lang / "voices"
         self.prefix = "" if code == "en" else code + "/"
         self.quantized = quantize
 
@@ -125,13 +163,17 @@ class Engine(BaseEngine):
                     path = root / "japanese" / (sub[len("japanese/"):] if sub.startswith("japanese/") else sub)
                 elif rest.startswith(RU_REPO + "/"):            # (RPTTS 0.9.2) under russian\, its own names
                     path = root / "russian" / rest[len(RU_REPO) + 1:]
+                elif rest.startswith(KO_REPO + "/"):            # (session 37) under korean\, its own names
+                    path = root / "korean" / rest[len(KO_REPO) + 1:]
+                elif rest.startswith(ID_REPO + "/"):            # (session 38) under indonesian\, its own names
+                    path = root / "indonesian" / rest[len(ID_REPO) + 1:]
                 else:
-                    raise FileNotFoundError("not part of RTTS's Pocket TTS files: " + file_path)
+                    raise FileNotFoundError("not part of RPTTS's Pocket TTS files: " + file_path)
                 if not path.is_file():
                     raise FileNotFoundError(str(path))
                 return path
             if file_path.startswith(("http://", "https://")):
-                raise FileNotFoundError("RTTS doesn't let Pocket TTS download " + file_path)
+                raise FileNotFoundError("RPTTS doesn't let Pocket TTS download " + file_path)
             return Path(file_path)
 
         for mod in (tm, tc, cfg, pu):
@@ -164,7 +206,7 @@ class Engine(BaseEngine):
             emb = self.voice_dir / (name + ".safetensors")
             if emb.is_file():
                 st = self.model.get_state_for_audio_prompt(emb)
-            else:            # (Japanese, Russian: from its recording, once; the state is kept for the next time)
+            else:            # (Japanese, Russian, Korean, Indonesian: from its recording, once; the state is kept)
                 st = self.model.get_state_for_audio_prompt(self.wav_dir / (name + ".wav"))
                 try:
                     from pocket_tts.models.model_state import export_model_state
@@ -182,13 +224,71 @@ class Engine(BaseEngine):
         text = apply_tags(text)                      # Pocket TTS has no sound tags
         if self.code == "ru":                        # (its Russian model reads Cyrillic letters only)
             text = ru_text(text)
+        elif self.code == "ko":                      # (session 37: its Korean model wasn't taught digits)
+            text = ko_text(text)
+        elif self.code == "id":                      # (session 38: digits, "!" and quotes aren't in its vocabulary)
+            text = id_text(text)
         if not any(c.isalnum() for c in text):
             raise ValueError("nothing speakable")
         state = self._state(voice)
-        stop = threading.Event()
         first = None
         samples = 0
         n = 0
+        retry = SILENT_RETRY.get(self.code)
+        # (a model that can come back silent or stop at once: the start is held back until it has a loud piece and
+        # at least `need` samples, at most HOLD_S; a take that ends before that is retried once)
+        need = int(min(HOLD_S, sum(c.isalpha() for c in text) / MAX_CHARS_S) * 24000) if retry else 0
+        try:
+            for attempt in range(2 if retry else 1):
+                held, heard, loud = [], retry is None, False
+                eos = self.model.eos_threshold
+                if attempt:
+                    self.model.eos_threshold = retry[0]
+                    self.log("Pocket TTS: %s take, retrying with EOS threshold %.1f"
+                             % ("a too short" if loud_before else "a silent", retry[0]))
+                try:
+                    for audio in self._generate(state, text, cancelled):
+                        if not heard:
+                            held.append(audio)
+                            loud = loud or float(np.abs(audio).max(initial=0.0)) >= SILENT_PEAK
+                            size = sum(a.size for a in held)
+                            if not loud and size >= retry[1] * 24000:
+                                break                # (stopped: it counts as silent)
+                            if not loud or size < need:
+                                continue
+                            heard = True
+                            pieces, held = held, []
+                        else:
+                            pieces = [audio]
+                        for piece in pieces:
+                            if first is None:
+                                first = clock()
+                            samples += piece.size
+                            n += 1
+                            yield piece
+                finally:
+                    self.model.eos_threshold = eos
+                if heard or cancelled():
+                    break
+                loud_before = loud
+            if retry and not heard and not cancelled():
+                self.log("Pocket TTS: the retry was %s too" % ("too short" if loud else "silent"))
+                for piece in held:                   # (what the second take made, whatever it is)
+                    if first is None:
+                        first = clock()
+                    samples += piece.size
+                    n += 1
+                    yield piece
+        finally:
+            # (here, so a message the worker stops early, at the length limit or cancelled, reports its own
+            # numbers rather than the previous message's)
+            total = clock()
+            self.stats = {"first_s": first, "total_s": total, "audio_s": samples / 24000.0, "pieces": n,
+                          "rtf": (samples / 24000.0) / total if total > 0 else None}
+
+    def _generate(self, state, text, cancelled):
+        """One generation's audio pieces (float32, 24 kHz)."""
+        stop = threading.Event()
         # (no inference_mode here: Pocket TTS generates on its own threads, under its own no_grad)
         gen = self.model.generate_audio_stream(state, text, copy_state=True, stop=stop)
         try:
@@ -196,20 +296,10 @@ class Engine(BaseEngine):
                 if cancelled():
                     stop.set()
                     break
-                audio = chunk.detach().float().cpu().numpy().reshape(-1)
-                if first is None:
-                    first = clock()
-                samples += audio.size
-                n += 1
-                yield audio
+                yield chunk.detach().float().cpu().numpy().reshape(-1)
         finally:
             stop.set()
             gen.close()
-            # (here, so a message the worker stops early, at the length limit or cancelled, reports its own
-            # numbers rather than the previous message's)
-            total = clock()
-            self.stats = {"first_s": first, "total_s": total, "audio_s": samples / 24000.0, "pieces": n,
-                          "rtf": (samples / 24000.0) / total if total > 0 else None}
 
 
 # ---------------------------------------------------------------- Russian text for the Russian model (RPTTS 0.9.2)
@@ -299,3 +389,153 @@ def ru_text(text):
     ("Kaito" -> "Каито"). Cyrillic text is unchanged."""
     text = _RU_NUMBER.sub(_ru_digits, text)
     return _RU_LATIN_RE.sub(_ru_spell, text)
+
+
+# ---------------------------------------------------------------- Korean text for the Korean model (session 37)
+# Digits as Korean words: Sino-Korean (일, 이, 삼 ... 십, 백, 천, 만, 억, 조; "1" before 십 / 백 / 천 / 만 is left out,
+# as it is said), except a whole number of 1-99 directly before a counter that takes native numbers (한 개, 세 명, 두
+# 시, 스무 살): the native words, in their short forms before a counter. Decimals: "3.5" -> 삼 점 오.
+_KO_DIGITS = "영일이삼사오육칠팔구"
+_KO_SMALL = [(1000, "천"), (100, "백"), (10, "십")]
+_KO_BIG = [(10 ** 12, "조"), (10 ** 8, "억"), (10 ** 4, "만")]
+_KO_NATIVE_ONES = ["", "한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉"]
+_KO_NATIVE_TENS = ["", "열", "스물", "서른", "마흔", "쉰", "예순", "일흔", "여든", "아흔"]
+# counters said with native numbers (time of day 시, but minutes 분 / seconds 초 are Sino-Korean)
+_KO_COUNTERS = ("개", "명", "시", "마리", "살", "번", "잔", "권", "대", "사람", "송이", "장", "가지", "시간", "달",
+                "벌", "켤레", "그릇", "병", "곳", "판", "통", "척", "채", "발")
+_KO_NUMBER = re.compile(r"\d{1,3}(?:,\d{3})+(?![\d,])|\d+(?:\.\d+)?")
+
+
+def _ko_below_10000(n):
+    words = []
+    for unit, name in _KO_SMALL:
+        d, n = divmod(n, unit)
+        if d:
+            words.append(("" if d == 1 else _KO_DIGITS[d]) + name)
+    if n:
+        words.append(_KO_DIGITS[n])
+    return "".join(words)
+
+
+def ko_number(n):
+    """A whole number in Sino-Korean words: 0 -> 영, 15 -> 십오, 250 -> 이백오십, 10000 -> 만, 23456 -> 이만삼천사백오십육."""
+    if n == 0:
+        return _KO_DIGITS[0]
+    if n >= 10 ** 16:                                 # (beyond 조: digit by digit)
+        return " ".join(_KO_DIGITS[int(d)] for d in str(n))
+    words = []
+    for unit, name in _KO_BIG:
+        d, n = divmod(n, unit)
+        if d:
+            words.append(("" if d == 1 and name == "만" else _ko_below_10000(d)) + name)
+    if n:
+        words.append(_ko_below_10000(n))
+    return " ".join(words)
+
+
+def ko_native(n):
+    """1-99 in native Korean words, the forms said before a counter (한, 두, 세, 네, 스무)."""
+    tens, ones = divmod(n, 10)
+    if tens == 2 and ones == 0:
+        return "스무"
+    return _KO_NATIVE_TENS[tens] + _KO_NATIVE_ONES[ones]
+
+
+def _ko_digits(m):
+    t = m.group(0).replace(",", "")
+    after = m.string[m.end():]
+    if "." in t:
+        whole, frac = t.split(".", 1)
+        return ko_number(int(whole)) + " 점 " + " ".join(_KO_DIGITS[int(d)] for d in frac)
+    n = int(t)
+    if 1 <= n <= 99 and not t.startswith("0"):
+        if after.lstrip(" ").startswith(_KO_COUNTERS):
+            return ko_native(n)
+    return ko_number(n)
+
+
+def ko_text(text):
+    """What the Korean model reads: digits written out as Korean words (Latin letters are left as they are: the
+    model can't read English, and a name kept by the dictionary has no fixed Korean spelling)."""
+    return _KO_NUMBER.sub(_ko_digits, text)
+
+
+# ---------------------------------------------------------------- Indonesian text for the Indonesian model (session 38)
+# Its tokenizer (4000 BPE pieces, nmt_nfkc_cf) knows the letters a-z and . , ? only; "-" becomes a space (anak-anak is
+# fine). Digits, "!", ";", ":", quotes, brackets and accented letters were <unk> (measured on its tokenizer.model).
+_ID_ONES = ["nol", "satu", "dua", "tiga", "empat", "lima", "enam", "tujuh", "delapan", "sembilan"]
+_ID_BIG = [(10 ** 12, "triliun"), (10 ** 9, "miliar"), (10 ** 6, "juta")]
+_ID_KNOWN = set("abcdefghijklmnopqrstuvwxyz.,? ")
+# 1.000 / 1,000 / 1.000.000 (groups of three: thousands, whichever mark), a decimal (3,5 / 2.75), a plain number
+_ID_NUMBER = re.compile(r"\d{1,3}(?:([.,])\d{3})(?:\1\d{3})*(?![\d.,]*\d)|\d+(?:[.,]\d+)?")
+_ID_PUNCT = {"!": ".", ";": ",", ":": ",", "\u2014": ",", "\u2013": ",", "\u2026": ".", "&": " dan ",
+             "%": " persen", "+": " plus ", "=": " sama dengan ", "@": " et ", "#": " nomor "}
+
+
+def _id_below_1000(n):
+    words = []
+    hundreds, rest = divmod(n, 100)
+    if hundreds:
+        words.append("seratus" if hundreds == 1 else _ID_ONES[hundreds] + " ratus")
+    if rest >= 20:
+        tens, ones = divmod(rest, 10)
+        words.append(_ID_ONES[tens] + " puluh" + ("" if not ones else " " + _ID_ONES[ones]))
+    elif rest >= 12:
+        words.append(_ID_ONES[rest - 10] + " belas")
+    elif rest == 11:
+        words.append("sebelas")
+    elif rest == 10:
+        words.append("sepuluh")
+    elif rest:
+        words.append(_ID_ONES[rest])
+    return " ".join(words)
+
+
+def id_number(n):
+    """A whole number in Indonesian words: 15 -> "lima belas", 1500 -> "seribu lima ratus", 2000000 -> "dua juta"."""
+    if n == 0:
+        return _ID_ONES[0]
+    if n >= 10 ** 15:
+        return " ".join(_ID_ONES[int(d)] for d in str(n))
+    words = []
+    for unit, name in _ID_BIG:
+        if n >= unit:
+            words.append(_id_below_1000(n // unit) + " " + name)
+            n %= unit
+    if n >= 1000:
+        words.append("seribu" if n // 1000 == 1 else _id_below_1000(n // 1000) + " ribu")
+        n %= 1000
+    if n:
+        words.append(_id_below_1000(n))
+    return " ".join(words)
+
+
+def _id_digits(m):
+    t = m.group(0)
+    if m.group(1):                                   # thousands marks
+        return id_number(int(re.sub(r"[.,]", "", t)))
+    whole, _sep, frac = t.replace(",", ".").partition(".")
+    if len(whole) > 1 and whole.startswith("0"):    # a phone number, a code: digit by digit
+        out = " ".join(_ID_ONES[int(d)] for d in whole)
+    else:
+        out = id_number(int(whole))
+    if frac:
+        out += " koma " + " ".join(_ID_ONES[int(d)] for d in frac)
+    return " " + out + " "
+
+
+def id_text(text):
+    """Text the Indonesian model can read (session 38): numbers as words ("ke-3" -> "ketiga", "ke-1" -> "pertama",
+    "15%" -> "lima belas persen", "Rp5.000" -> "lima ribu rupiah", "$5" -> "lima dolar"), "!" -> ".", ";" / ":" / dashes ->
+    ",", accents removed (é -> e), anything else its tokenizer doesn't know -> a space."""
+    text = re.sub(r"(?i)\bke-?1\b", "pertama", text)
+    text = re.sub(r"(?i)\bke-(\d+)\b", lambda m: "ke" + id_number(int(m.group(1))), text)
+    text = re.sub(r"(?i)\bRp\.? ?(\d+(?:[.,]\d+)*)", r"\1 rupiah", text)
+    text = re.sub(r"\$ ?(\d+(?:[.,]\d+)*)", r"\1 dolar", text)
+    text = re.sub(r"(\d)\s*-\s*(?=\d)", r"\1 sampai ", text)     # 3-5 -> tiga sampai lima
+    text = _ID_NUMBER.sub(_id_digits, text)
+    text = "".join(_ID_PUNCT.get(c, c) for c in text)
+    text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+    text = "".join(c if c.lower() in _ID_KNOWN or c == "-" else " " for c in text)
+    text = re.sub(r"\s+([.,?])", r"\1", re.sub(r"\s+", " ", text)).strip()
+    return re.sub(r"([.,?])(?:[.,?]\s*)+", r"\1", text)

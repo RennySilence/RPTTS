@@ -32,6 +32,7 @@ def main(base_dir, keep_downloads=False):
         paths[b.name] = basemodels.download(b, dl, basemodels._print_progress)   # size + SHA-256 checked
 
     manifest = {}
+    basemodels.phase("install", "Converting the RVC base models")
     print("Converting HuBERT ...", file=sys.stderr)
     sd, cfg = hubert.convert(paths[HUBERT.name])
     out = base_dir / HUBERT.out

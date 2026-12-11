@@ -203,7 +203,8 @@ class Engine(BaseEngine):
         super().__init__(model_dir, variant, device, options, log)
         import torch
         if device != "cuda":
-            raise ValueError("Qwen3-TTS needs an NVIDIA graphics card (CUDA).")
+            raise ValueError("Qwen3-TTS needs a graphics card (NVIDIA CUDA, or AMD ROCm in RPTTS's experimental AMD "
+                             "build).")
         self.torch = torch
         link_tokenizer(model_dir, self.options.get("tokenizer_dir"))
         from faster_qwen3_tts import FasterQwen3TTS
@@ -215,7 +216,7 @@ class Engine(BaseEngine):
             self._lean()
         self.weights = "bf16"
         if str(self.options.get("weights") or "bf16").lower() == "int8":      # experimental, off by default
-            self._int8(int(self.options.get("int8_group") or 128), _on(self.options.get("int8_predictor", True)))
+            self._int8(int(self.options.get("int8_group") or 128), self.options.get("int8_predictor"))
         self.model.warmup(prefill_len=100)
         self.size = getattr(self.model.model.model, "tts_model_size", "")
         self.chunk = int(self.options.get("chunk_size") or 4)
@@ -360,24 +361,29 @@ class Engine(BaseEngine):
             self.log("Imported voices: %s (rows of the codec embedding table, %s scale)" % (
                 ", ".join("%s=%d" % (v, cfg.spk_id[v]) for v in self.imported), scale))
 
-    def _int8(self, group, predictor):
+    def _int8(self, group, predictor=None):
         """int8 weights for the talker's 28 layers (and the code predictor's 5) instead of bf16 (see int8.py).
-        Without the compiled kernel the model stays bf16."""
-        from .int8 import kernel, quantize_layers
+        Without the compiled kernel the model stays bf16 (NVIDIA). RPTTS session 39: on a ROCm build without a working
+        HIP kernel the int8 weights stay and use PyTorch's dequantize + matmul ("torch" path); the code predictor
+        then stays bf16 unless int8_predictor says otherwise (it runs 15 times per frame: dequantizing it each time
+        would cost more than its ~70 MB of bf16 saves)."""
+        from .int8 import choose, quantize_layers
         from .lean import free_cached
         try:
-            kernel()
+            ext, path = choose(self.options.get("int8_kernel"), self.log)
         except Exception as err:
             self.log("int8 weights unavailable (%r): the model stays bf16. Build the kernel with "
                      "tts_worker\\kernels\\build_kernels.py" % err)
             return
+        predictor = _on(predictor) if predictor is not None else ext is not None
         talker = self.model.model.model.talker
         t = time.perf_counter()
-        n = quantize_layers(talker.model.layers, group)
+        n = quantize_layers(talker.model.layers, group, ext)
         if predictor:
-            n += quantize_layers(talker.code_predictor.model.layers, group)
+            n += quantize_layers(talker.code_predictor.model.layers, group, ext)
         free_cached()
-        self.weights = "int8-g%d%s" % (group, "" if predictor else "-talker")
+        self.int8_path = path
+        self.weights = "int8-g%d%s%s" % (group, "" if predictor else "-talker", "" if ext is not None else "-torch")
         self.log("int8 weights: %.0f M weights in %.1f s (%s)" % (n / 1e6, time.perf_counter() - t, self.weights))
 
     def warm(self):
@@ -427,6 +433,7 @@ class Engine(BaseEngine):
     def info(self):
         return {"engine": "qwen3", "size": str(self.size), "chunk_size": self.chunk, "instruct": self.instruct_ok,
                 "languages": list(LANGUAGES), "lean": self.lean, "weights": self.weights,
+                "int8_path": getattr(self, "int8_path", None),
                 "decoder_graphs": bool(self.dec_graphs), "imported_voices": sorted(self.imported),
                 "auto_language": True}
 

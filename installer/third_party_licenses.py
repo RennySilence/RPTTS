@@ -11,6 +11,7 @@ can't reach a release without its notice.
 import hashlib
 import html.parser
 import importlib.metadata as md
+import json
 import pathlib
 import re
 import ssl
@@ -189,6 +190,17 @@ def main():
         fail("no RPTTS.exe in %s" % exe_dir)
     version = re.search(r'(?m)^RPTTS_VERSION\s*=\s*"([^"]+)"', (ROOT / "RTTS.py").read_text(encoding="utf-8"))[1]
     release = re.search(r'(?m)^RPTTS_RELEASE\s*=\s*"([^"]+)"', (ROOT / "RTTS.py").read_text(encoding="utf-8"))[1]
+    source = "tag v%s" % release
+    # a test build's edition (build_exe.ps1 -Edition bakes it into the exe): its own version and its own source tag,
+    # v<release>-<edition id> on the public repository's branch of that name (never a release, so never an update)
+    edition = internal / "rptts-edition.json"
+    if edition.is_file():
+        ed = json.loads(edition.read_text(encoding="utf-8"))
+        if not (re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", ed.get("id", ""))
+                and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ]{0,29}", ed.get("name", ""))):
+            fail("%s isn't a valid edition" % edition)
+        version = "%s %s" % (version, ed["name"])
+        source = "tag v%s-%s, branch %s" % (release, ed["id"], ed["id"])
 
     # sounddevice ships PortAudio for every platform; make_installer.ps1 keeps the one the exe loads
     pa = internal / "_sounddevice_data" / "portaudio-binaries"
@@ -258,7 +270,7 @@ def main():
         "GNU Lesser General Public License version 3. Because RPTTS.exe includes them, RPTTS.exe as a whole is "
         "distributed under the terms of the GPL version 3; RPTTS's own source code is MIT and can be used under the "
         "MIT licence on its own. The source code:", 116)
-    w.append("- RPTTS %s: %s (tag v%s)" % (version, REPO, release))
+    w.append("- RPTTS %s: %s (%s)" % (version, REPO, source))
     for name in ("phonemizer", "pynput"):
         if name in by_name:
             w.append("- %s %s: %s" % (name, by_name[name]["version"], SOURCE[name].format(v=by_name[name]["version"])))

@@ -14,6 +14,11 @@ __pycache__/
 .venv-pocket/
 .venv-qwen3tts/
 .venv-translate/
+# ... and (session 39) the experimental AMD builds (setup_amd.ps1)
+.venv-directml/
+.venv-rvc-rocm/
+.venv-chatterbox-rocm/
+.venv-qwen3tts-rocm/
 
 # The exe build_exe.ps1 puts in this folder
 RPTTS.exe
@@ -38,3 +43,6 @@ installer_output/
 # built CUDA kernels (tts_worker/kernels/build_kernels.py)
 tts_worker/kernels/build/
 tts_worker/kernels/*.pyd
+tts_worker/kernels/build-hip/
+# held open by a setup script while it runs (setup_common.ps1), left behind when run from source
+rptts-setup.lock

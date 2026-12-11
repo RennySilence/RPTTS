@@ -1,15 +1,20 @@
 """One-time conversion of a downloaded translation model into a CTranslate2 int8 model (runs in .venv-translate:
 numpy + ctranslate2 only, no PyTorch).
 
-Two recipes:
+Three recipes ("ct2", RPTTS 0.9.3: a model published already converted to CTranslate2, MADLAD-400; checked and
+linked, nothing converted: prebuilt()):
   "opus-mt"    an OPUS-MT / Tatoeba-MT Marian release (.npz + vocab.yml + decoder.yml): CTranslate2's own converter.
-               (np.load without pickles: a .npz is plain arrays.)
+               (np.load without pickles: a .npz is plain arrays.) Session 37: a release with separate source and
+               target vocabularies in Marian's plain-text format ("sepvoc", one token per line, the line number is the
+               id: eng-kor transformer-big) is read by marian_text_vocab (CTranslate2's reader expects YAML and splits
+               a token at its last colon: 382 English tokens have one).
   "hf-marian"  a Marian model in Hugging Face's format (FuguMT). Its weights are a PyTorch pickle
                (pytorch_model.bin), and a pickle can run code while it loads. So it is never unpickled by Python's
                normal loader: the pickle's globals are listed first (pickletools only parses) and the file is refused
                if it names anything but tensors, storages and OrderedDict, then a restricted unpickler builds numpy
                arrays straight from the stored bytes (bounds checked). The weights go into CTranslate2's Transformer
                spec exactly the way CTranslate2's MarianMTLoader maps them (ctranslate2/converters/transformers.py).
+               Both of PyTorch's file formats: zip (FuguMT) and, session 36, the legacy one (opus-mt-en-es, 2020).
 
 The output folder gets model.bin + the vocabularies (CTranslate2), the SentencePiece models, the licence / readme of
 the original and rtts-model.json (written last: the model is complete).
@@ -84,6 +89,140 @@ class _StorageType:
 
 def _rebuild_parameter(data, *_args):
     return data
+
+
+def _strided(store, offset, size, stride):
+    """A tensor's own, contiguous copy out of its storage (bounds checked)."""
+    size, stride, offset = tuple(int(s) for s in size), tuple(int(s) for s in stride), int(offset)
+    if len(size) != len(stride) or any(s < 0 for s in size) or any(s < 0 for s in stride):
+        raise ConvertError("a tensor has an invalid shape")
+    if 0 in size:
+        return np.zeros(size, dtype=store.dtype)
+    last = offset + sum((n - 1) * s for n, s in zip(size, stride))
+    if offset < 0 or last >= store.size:
+        raise ConvertError("a tensor points outside its data")
+    view = np.lib.stride_tricks.as_strided(store[offset:], shape=size, strides=tuple(s * store.itemsize for s in stride))
+    return np.array(view)
+
+
+def _from_raw(raw, dtype):
+    if dtype == "bf16":
+        return (np.frombuffer(raw, dtype="<u2").astype(np.uint32) << 16).view(np.float32)
+    return np.frombuffer(raw, dtype=np.dtype(dtype))
+
+
+def _check_globals(data):
+    unknown = pickle_globals(data) - TENSOR_GLOBALS
+    if unknown:
+        raise ConvertError("the weights file refers to code / objects that aren't tensors (%s): refused"
+                           % ", ".join(sorted(unknown)[:5]))
+
+
+def _plain_state_dict(obj):
+    if not isinstance(obj, dict) or not all(isinstance(k, str) and isinstance(v, np.ndarray) for k, v in obj.items()):
+        raise ConvertError("the weights file isn't a plain state dict of tensors")
+    return obj
+
+
+def read_torch_file(path):
+    """{name: numpy array} of a PyTorch state dict in either of its formats (zip since PyTorch 1.6, else legacy)."""
+    return read_torch_zip(path) if zipfile.is_zipfile(path) else read_torch_legacy(path)
+
+
+LEGACY_MAGIC = 0x1950a86a20f9469cfc6c          # torch.serialization's MAGIC_NUMBER
+LEGACY_PROTOCOL = 1001
+
+
+def read_torch_legacy(path):
+    """RPTTS session 36 (Helsinki-NLP/opus-mt-en-es, saved in 2020): PyTorch's legacy format, without PyTorch and
+    without running code. The file is five pickles in a row (magic number, protocol, system info, the state dict whose
+    storages are persistent ids, the list of storage keys), then each storage's bytes in that order, each after its
+    element count (int64). Every pickle's globals are listed first (pickletools only parses) and must be tensor ones,
+    as for the zip format; tensors are built after the storages are read, bounds checked."""
+    data = Path(path).read_bytes()
+    f = io.BytesIO(data)
+    pickles = []
+    for _n in range(5):
+        start = f.tell()
+        for _op in pickletools.genops(f):         # parses up to this pickle's STOP, runs nothing
+            pass
+        chunk = data[start:f.tell()]
+        if len(chunk) > MAX_PICKLE_BYTES:
+            raise ConvertError("the pickle is unexpectedly large")
+        _check_globals(chunk)
+        pickles.append(chunk)
+    end_of_pickles = f.tell()
+
+    def plain(chunk):                             # header pickles: plain values, no globals at all
+        class NoGlobals(pickle.Unpickler):
+            def find_class(self, module, name):
+                raise pickle.UnpicklingError("refused: %s.%s" % (module, name))
+        return NoGlobals(io.BytesIO(chunk)).load()
+
+    if plain(pickles[0]) != LEGACY_MAGIC or plain(pickles[1]) != LEGACY_PROTOCOL:
+        raise ConvertError("not a PyTorch weights file")
+    info = plain(pickles[2])
+    if not isinstance(info, dict) or info.get("little_endian") is not True:
+        raise ConvertError("unsupported PyTorch file (not little-endian)")
+
+    stores = {}                                   # key -> (dtype, element count); arrays filled in later
+    pending = []
+
+    class Lazy:
+        def __init__(self, key, offset, size, stride):
+            self.key, self.offset, self.size, self.stride = key, offset, size, stride
+
+    def rebuild_tensor(store_key, offset, size, stride, *_args):
+        t = Lazy(store_key, offset, size, stride)
+        pending.append(t)
+        return t
+
+    class Restricted(pickle.Unpickler):
+        def find_class(self, module, name):
+            full = "%s.%s" % (module, name)
+            if full == "collections.OrderedDict":
+                return OrderedDict
+            if full == "torch._utils._rebuild_tensor_v2":
+                return rebuild_tensor
+            if full == "torch._utils._rebuild_parameter":
+                return _rebuild_parameter
+            if module == "torch" and name in STORAGE_DTYPES:
+                return _StorageType(STORAGE_DTYPES[name])
+            raise pickle.UnpicklingError("refused: %s" % full)
+
+        def persistent_load(self, pid):
+            if not (isinstance(pid, tuple) and len(pid) == 6 and pid[0] == "storage"
+                    and isinstance(pid[1], _StorageType) and pid[5] is None and int(pid[4]) >= 0):
+                raise pickle.UnpicklingError("unexpected persistent id")
+            key = str(pid[2])
+            stores.setdefault(key, (pid[1].dtype, int(pid[4])))
+            return key
+
+    obj = Restricted(io.BytesIO(pickles[3])).load()
+    keys = plain(pickles[4])
+    if not isinstance(keys, list) or sorted(map(str, keys)) != sorted(stores):
+        raise ConvertError("the storage list doesn't match the state dict")
+    pos, arrays = end_of_pickles, {}
+    for key in map(str, keys):
+        dtype, count = stores[key]
+        if pos + 8 > len(data) or int.from_bytes(data[pos:pos + 8], "little") != count:
+            raise ConvertError("a storage's size doesn't match")
+        width = 2 if dtype == "bf16" else np.dtype(dtype).itemsize
+        pos += 8
+        if pos + count * width > len(data):
+            raise ConvertError("the file ends inside a storage")
+        arrays[key] = _from_raw(data[pos:pos + count * width], dtype)
+        pos += count * width
+    if pos != len(data):
+        raise ConvertError("unexpected bytes after the last storage")
+    if not isinstance(obj, dict):
+        raise ConvertError("the weights file isn't a plain state dict of tensors")
+    out = OrderedDict()
+    for k, v in obj.items():
+        if not isinstance(v, Lazy):
+            raise ConvertError("the weights file isn't a plain state dict of tensors")
+        out[k] = _strided(arrays[v.key], v.offset, v.size, v.stride)
+    return _plain_state_dict(out)
 
 
 def read_torch_zip(path):
@@ -181,7 +320,7 @@ def hf_marian_spec(src_dir):
     if [vocab[t] for t in tokens] != list(range(len(tokens))):
         raise ConvertError("the vocabulary has gaps")
     sd = {k: v.astype(np.float32) if v.dtype.kind == "f" else v
-          for k, v in read_torch_zip(src / "pytorch_model.bin").items()}
+          for k, v in read_torch_file(src / "pytorch_model.bin").items()}
     d, heads = int(cfg["d_model"]), int(cfg["encoder_attention_heads"])
     nenc, ndec = int(cfg["encoder_layers"]), int(cfg["decoder_layers"])
     used = set()
@@ -279,6 +418,79 @@ def hf_marian_spec(src_dir):
     return spec
 
 
+def marian_text_vocab(path):
+    """Tokens of a Marian vocabulary file: YAML ("token: id", .yml / .yaml / .json) by CTranslate2's own reader, else
+    Marian's plain text (one token per line, id = line number; a line may hold any character but a line break)."""
+    from ctranslate2.converters import marian
+    if Path(path).suffix.lower() in (".yml", ".yaml", ".json"):
+        return marian.load_vocab(path)
+    data = Path(path).read_bytes().decode("utf-8")
+    if "\r" in data:
+        raise ConvertError("unexpected carriage return in %s" % Path(path).name)
+    tokens = data.split("\n")
+    if tokens and tokens[-1] == "":
+        tokens.pop()
+    if not tokens or "" in tokens or len(set(tokens)) != len(tokens):
+        raise ConvertError("%s: empty or repeated tokens" % Path(path).name)
+    return tokens
+
+
+def opus_mt_converter(src):
+    """CTranslate2's OpusMTConverter, reading plain-text vocabularies too (marian_text_vocab), and checking each
+    vocabulary against its own embedding (a separate-vocabulary model has encoder_Wemb / decoder_Wemb)."""
+    from ctranslate2.converters import OpusMTConverter, marian
+
+    class _Converter(OpusMTConverter):
+        def _load(self):
+            original = marian.load_vocab
+            marian.load_vocab = marian_text_vocab        # (module-level reader, used by MarianConverter._load)
+            try:
+                spec = super()._load()
+            finally:
+                marian.load_vocab = original
+            src_vocab, tgt_vocab = (marian_text_vocab(p) for p in (self._vocab_paths[0], self._vocab_paths[-1]))
+            weights = np.load(self._model_path)
+            names = set(weights.files)
+            if "Wemb" in names:
+                rows = {"source": weights["Wemb"].shape[0], "target": weights["Wemb"].shape[0]}
+            else:
+                rows = {"source": weights["encoder_Wemb"].shape[0], "target": weights["decoder_Wemb"].shape[0]}
+            for side, vocab in (("source", src_vocab), ("target", tgt_vocab)):
+                if len(vocab) != rows[side]:
+                    raise ConvertError("%s vocabulary has %d tokens for %d embedding rows" % (side, len(vocab), rows[side]))
+            return spec
+    return _Converter(str(src))
+
+
+CT2_FILES = ("model.bin", "config.json", "shared_vocabulary.json")
+
+
+def _link_or_copy(a, b):
+    """A hard link where the volume allows (the 3 GB model.bin isn't written twice), else a copy."""
+    try:
+        os.link(a, b)
+    except OSError:
+        shutil.copyfile(a, b)
+
+
+def prebuilt(src, tmp):
+    """Recipe "ct2" (RPTTS 0.9.3, MADLAD-400): the download already is a CTranslate2 model (checked by size and SHA-256
+    before this runs). Its config must be a plain CTranslate2 one (JSON, no code), the files are linked into the new
+    folder, and the one SentencePiece model serves as source.spm and target.spm (what the worker and
+    rtts_translate.installed() look for)."""
+    for name in CT2_FILES + ("spiece.model",):
+        if not (src / name).is_file():
+            raise FileNotFoundError("missing %s" % name)
+    cfg = json.loads((src / "config.json").read_text("utf-8"))
+    if not isinstance(cfg, dict) or "eos_token" not in cfg:
+        raise ConvertError("config.json is not a CTranslate2 model config")
+    tmp.mkdir(parents=True)
+    for name in CT2_FILES:
+        _link_or_copy(src / name, tmp / name)
+    for name in ("source.spm", "target.spm"):
+        shutil.copyfile(src / "spiece.model", tmp / name)
+
+
 def convert(recipe, src_dir, out_dir, model_id, quantization="int8", extra=None, log=print):
     """Convert `src_dir` into `out_dir` (replaced). Returns the marker dict."""
     import ctranslate2
@@ -291,7 +503,7 @@ def convert(recipe, src_dir, out_dir, model_id, quantization="int8", extra=None,
         shutil.rmtree(tmp)
     t = time.perf_counter()
     if recipe == "opus-mt":
-        OpusMTConverter(str(src)).convert(str(tmp), quantization=quantization, force=True)
+        opus_mt_converter(src).convert(str(tmp), quantization=quantization, force=True)
         spm = ("source.spm", "target.spm")
     elif recipe == "hf-marian":
         spec = hf_marian_spec(src)
@@ -301,6 +513,9 @@ def convert(recipe, src_dir, out_dir, model_id, quantization="int8", extra=None,
                 return spec
         _Spec().convert(str(tmp), quantization=quantization, force=True)
         spm = ("source.spm", "target.spm")
+    elif recipe == "ct2":
+        prebuilt(src, tmp)
+        spm = ()
     else:
         raise ConvertError("unknown recipe %r" % recipe)
     for name in spm:
@@ -311,11 +526,11 @@ def convert(recipe, src_dir, out_dir, model_id, quantization="int8", extra=None,
     info = extra or {}
     if info.get("licence"):                          # who made it, its licence, and that it was converted here
         (tmp / "NOTICE.txt").write_text(
-            "%s\nAuthor: %s\nSource: %s\nLicence: %s\n\nConverted on this PC by RTTS Custom "
-            "(translate_worker/convert.py) to a CTranslate2 %s model; the weights are otherwise unchanged. See "
-            "translate_worker/"
-            "THIRD_PARTY_NOTICES.md.\n" % (model_id, info.get("author", "?"), info.get("home", "?"), info["licence"],
-                                          quantization), "utf-8")
+            "%s\nAuthor: %s\nSource: %s\nLicence: %s\n\n%s See translate_worker/THIRD_PARTY_NOTICES.md.\n" % (
+                model_id, info.get("author", "?"), info.get("home", "?"), info["licence"],
+                "Downloaded as published (already a CTranslate2 model); the files are unchanged." if recipe == "ct2"
+                else "Converted on this PC by RTTS Custom (translate_worker/convert.py) to a CTranslate2 %s model; "
+                     "the weights are otherwise unchanged." % quantization), "utf-8")
     meta = {"id": model_id, "recipe": recipe, "recipe_version": RECIPE_VERSION, "quantization": quantization,
             "ctranslate2": ctranslate2.__version__, "converted": time.strftime("%Y-%m-%d %H:%M:%S"),
             "seconds": round(time.perf_counter() - t, 2),

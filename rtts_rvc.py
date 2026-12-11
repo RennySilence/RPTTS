@@ -61,6 +61,7 @@ class WorkerClient:
 
     def __init__(self, python_exe, script, log_path, job_fn=None):
         self.python_exe = Path(python_exe)
+        self.extra_env = {}            # session 39: more environment for the worker (ROCm: MIOpen's cache ...)
         self.script = Path(script)
         self.log_path = Path(log_path)
         self.job_fn = job_fn
@@ -93,6 +94,7 @@ class WorkerClient:
         self.log.flush()
         env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP")}
         env.update(PYTHONIOENCODING="utf-8", PYTHONNOUSERSITE="1", PYTHONDONTWRITEBYTECODE="1")
+        env.update(self.extra_env)
         # -I: isolated mode, so nothing from the current folder, PYTHONPATH or the user's site-packages is loaded
         self.proc = popen_outside_bundle([str(self.python_exe), "-I", str(self.script)], env,
                                          cwd=str(self.script.parent), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -208,14 +210,66 @@ def guess_name(pth_path):
     return stem or Path(pth_path).stem
 
 
-def find_index_file(pth_path):
-    """The .index that belongs with a .pth in the same folder: the only one, else an "added_" one. None if unsure."""
+# faiss index types an RVC .index can be (the same list as rvc_worker/safeload.py FAISS_MAGICS) and its size limit.
+INDEX_MAGICS = {b"IwFl", b"IwFL", b"IxF2", b"IxFI", b"IwPQ", b"IwSq", b"IvFl", b"IvPQ", b"IxPQ", b"IxSQ",
+                b"IHNf", b"IwRF"}
+MAX_INDEX_BYTES = 4 << 30
+INDEX_DIMS = (256, 768)                 # RVC v1 / v2 features
+
+
+def index_problem(path):
+    """Why a .index can't help a voice (a short English reason for tr()), or None when it looks like a valid,
+    populated faiss index. Reads only the header (no faiss in RTTS's environment): every faiss index starts with its
+    type, the feature size (int32) and the number of vectors (int64). The worker still checks the whole file and the
+    feature size against the model when it imports."""
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as f:
+            head = f.read(16)
+    except OSError:
+        return "it can't be read"
+    if size > MAX_INDEX_BYTES:
+        return "it is too large"
+    if size < 64 or len(head) < 16 or head[:4] not in INDEX_MAGICS:
+        return "it isn't a faiss .index file"
+    if int.from_bytes(head[4:8], "little") not in INDEX_DIMS:
+        return "it isn't an RVC voice's index"
+    if int.from_bytes(head[8:16], "little", signed=True) <= 0:
+        return "it is empty (a \"trained_...\" index: the voice needs the \"added_...\" one)"
+    return None
+
+
+def detect_index(pth_path):
+    """The .index files beside a .pth: (best, valid, problems). best = the one that belongs with the model, or None
+    if there is none or it isn't clear which; valid = every valid, populated one; problems = [(path, reason)] for
+    the empty or invalid ones. Only valid, populated indexes can win (an empty "trained_" one never beats a filled
+    one): the only one, else the only "added_" one, else the only one named after the model."""
     folder = Path(pth_path).parent
     found = sorted(p for p in folder.glob("*.index") if p.is_file())
-    if len(found) == 1:
-        return found[0]
-    added = [p for p in found if p.name.lower().startswith("added")]
-    return added[0] if len(added) == 1 else None
+    valid, problems = [], []
+    for p in found:
+        why = index_problem(p)
+        if why is None:
+            valid.append(p)
+        else:
+            problems.append((p, why))
+    if len(valid) == 1:
+        return valid[0], valid, problems
+    best = None
+    if valid:
+        added = [p for p in valid if p.name.lower().startswith("added")]
+        if len(added) == 1:
+            best = added[0]
+        else:
+            key = re.sub(r"[^a-z0-9]", "", guess_name(pth_path).lower())
+            named = [p for p in (added or valid) if key and key in re.sub(r"[^a-z0-9]", "", p.stem.lower())]
+            best = named[0] if len(named) == 1 else None
+    return best, valid, problems
+
+
+def find_index_file(pth_path):
+    """The valid, populated .index that belongs with a .pth in the same folder (detect_index), None if unsure."""
+    return detect_index(pth_path)[0]
 
 
 class VoiceLibrary:
@@ -369,11 +423,16 @@ class StreamSession:
             self.owner.lock.release()
 
 
+ENVIRONMENTS = {"rvc": ".venv-rvc", "rvc-amd": ".venv-rvc-rocm"}     # session 39: the AMD build (setup_amd.ps1)
+
+
 class CharacterVoice:
     """The character voice stage between the TTS engine and playback: one worker, one loaded voice."""
 
     def __init__(self, app_dir, model_dir, data_dir, job_fn=None):
         self.app_dir = Path(app_dir)
+        self.env_key = "rvc"
+        self.restart_env = False             # session 39: the environment changed: the next activate() restarts
         self.python_exe = self.app_dir / ".venv-rvc" / "Scripts" / "python.exe"
         self.script = self.app_dir / "rvc_worker" / "worker.py"
         self.base_dir = Path(model_dir) / "rvc_base"
@@ -399,6 +458,22 @@ class CharacterVoice:
         # Orpheus's SNAC decoder isn't downloaded (set by the app)
         self.audio_streams = False
         self.stream_tried = False            # the loaded voice was asked to prepare streaming (it may have failed)
+
+    def use_environment(self, key="rvc", extra_env=None):
+        """RPTTS session 39: run the worker in ENVIRONMENTS[key] ("rvc-amd": PyTorch built for ROCm, for an AMD
+        card). A worker that is running keeps going in its environment; the next start uses this one. Returns
+        whether anything changed."""
+        exe = self.app_dir / ENVIRONMENTS[key] / "Scripts" / "python.exe"
+        extra = dict(extra_env or {})
+        if key != "rvc":
+            extra["RPTTS_BACKEND"] = "rocm"
+        if exe == self.python_exe and extra == self.worker.extra_env:
+            return False
+        self.env_key = key
+        self.python_exe = self.worker.python_exe = exe
+        self.worker.extra_env = extra
+        self.restart_env = True
+        return True
 
     def _stream_wanted(self, stream):
         """Prepare streaming for this load? (the SNAC decoder file, or None, and whether to)"""
@@ -442,7 +517,7 @@ class CharacterVoice:
             v = self.library.get(voice_id)
             if v is None:
                 raise RVCError("That character voice isn't in the library any more.")
-            if self.worker.alive() and self.inited == device and self.voice_id == voice_id \
+            if self.worker.alive() and self.inited == device and self.voice_id == voice_id and not self.restart_env \
                     and self.stream_config == stream and (self.stream_tried or not self._stream_wanted(stream)[1]):
                 self.ready.set()
                 self.state = "ready"
@@ -452,8 +527,9 @@ class CharacterVoice:
             self.state = "loading"
             self.last_times = None                  # timings of another voice / device would be misleading
             try:
-                if self.worker.alive() and self.inited is not None and self.inited != device:
+                if self.worker.alive() and (self.restart_env or (self.inited is not None and self.inited != device)):
                     self.worker.stop()              # a new device: a fresh process frees the old one's memory
+                self.restart_env = False            # (session 39: or a new environment, which starts it there)
                 if not self.worker.alive():
                     self.inited = self.voice_id = None
                 self._ensure_worker(device)

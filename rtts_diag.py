@@ -103,6 +103,20 @@ def gpu_brief():
         return {}
 
 
+def card_reader():
+    """The graphics card's numbers: NVML on an NVIDIA card, else (session 39) Windows' counters for an AMD card
+    (rptts_gpu.DxgiCard: memory only), else None. RPTTS_GUARD_SAMPLER=dxgi reads Windows' even on an NVIDIA card."""
+    if (os.environ.get("RPTTS_GUARD_SAMPLER") or "").strip().lower() != "dxgi":
+        n = Nvml.open()
+        if n is not None:
+            return n
+    try:
+        import rptts_gpu
+        return rptts_gpu.DxgiCard.open()
+    except Exception:
+        return None
+
+
 class Diagnostics:
     def __init__(self, folder, info, pids_fn, sample_s):
         folder.mkdir(parents=True, exist_ok=True)
@@ -116,7 +130,7 @@ class Diagnostics:
         self.t0 = time.perf_counter()
         self.pids_fn = pids_fn
         self.sample_s = float(sample_s)
-        self.nvml = Nvml.open()
+        self.nvml = card_reader()            # (session 39: an AMD card's numbers come from Windows' counters)
         self.pdh = None
         try:
             self.pdh = GpuCounters()

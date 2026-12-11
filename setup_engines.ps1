@@ -121,8 +121,7 @@ function Find-Python($version) {
         Remove-VersionLinks
         $found = Find-OwnPython $version
         if (-not $found) {
-            & $uv python install $version --no-bin --no-registry
-            $code = $LASTEXITCODE
+            $code = Invoke-Watched $uv @("python", "install", $version, "--no-bin", "--no-registry") "Python $version"
             Remove-VersionLinks
             $found = Find-OwnPython $version
             if ($found -and $code -ne 0) {
@@ -147,8 +146,13 @@ function Find-Python($version) {
 }
 
 function Install-Packages($vpy, [string[]]$packages, $what) {
-    if ($uv) { & $uv pip install --python $vpy @packages } else { & $vpy -m pip install --disable-pip-version-check @packages }
-    if ($LASTEXITCODE -ne 0) { Fail "Installing $what failed. Check your internet connection, then $again." }
+    if ($uv) {
+        $code = Invoke-Watched $uv (@("pip", "install", "--python", $vpy) + $packages) $what
+    } else {
+        & $vpy -m pip install --disable-pip-version-check @packages
+        $code = $LASTEXITCODE
+    }
+    if ($code -ne 0) { Fail "Installing $what failed. Check your internet connection, then $again." }
 }
 
 # Which PyTorch fits this PC (same rules as setup_rvc.ps1)
@@ -193,24 +197,26 @@ foreach ($name in $names) {
         if (-not $py -and $Installed) { Fail "Couldn't download Python $($e.Python). Check your internet connection, then $again." }
         if (-not $py) { Fail "Python $($e.Python) was not found, and uv isn't there to download it. Install uv (https://docs.astral.sh/uv/) or Python $($e.Python)." }
         Write-Host "Using $py"
+        Send-SetupProgress "install" -what "Creating the $name environment"
         if ($uv -and -not $Installed) { & $uv venv --python $py $venv } else { & $py -m venv $venv }
         if ($LASTEXITCODE -ne 0) { Fail "Couldn't create $venv" }
     }
     $have = ""
-    if ($torch) { try { $have = & $vpy -I -c "import torch; print(torch.__version__)" 2>$null } catch { } }
+    if ($torch) { Send-SetupProgress "verify" -what "Checking PyTorch"; try { $have = & $vpy -I -c "import torch; print(torch.__version__)" 2>$null } catch { } }
     if (-not $torch) {
         # (no PyTorch in this environment)
     } elseif ("$have".Trim() -ne "$torch+$index") {
         $pk = @("torch==$torch+$index")
         if ($e.Audio) { $pk += "torchaudio==$($e.Audio)+$index" }
-        Install-Packages $vpy ($pk + @("--index-url", "https://download.pytorch.org/whl/$index")) "PyTorch"
+        Install-Packages $vpy ($pk + @("--index-url", "https://download.pytorch.org/whl/$index")) "PyTorch $torch+$index"
     } else {
         Write-Host "PyTorch $have is already installed."
     }
-    if ($e.NoDeps.Count -gt 0) { Install-Packages $vpy (@("--no-deps") + $e.NoDeps) $name }
+    if ($e.NoDeps.Count -gt 0) { Install-Packages $vpy (@("--no-deps") + $e.NoDeps) "$name packages" }
     Step "Downloading and installing $name packages"
-    Install-Packages $vpy @("-r", "$root\$($e.Req)") $name
+    Install-Packages $vpy @("-r", "$root\$($e.Req)") "$name packages"
     Step "Checking the $name environment"
+    Send-SetupProgress "verify" -what "Checking the $name environment"
     & $vpy -I -c "import $($e.Check); print('$name is ready')"
     if ($LASTEXITCODE -ne 0) { Fail "The $name environment doesn't work (see above)." }
     if ($Installed) {

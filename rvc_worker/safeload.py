@@ -101,7 +101,7 @@ def safe_torch_load(path, inert=()):
             raise ModelError("This model file is in PyTorch's old format, which can't be opened safely.")
     unknown = pickle_globals(path) - TENSOR_GLOBALS - set(inert)
     if unknown:
-        raise ModelError("The model file contains code or objects RTTS doesn't load (%s), so it was refused."
+        raise ModelError("The model file contains code or objects RPTTS doesn't load (%s), so it was refused."
                          % ", ".join(sorted(unknown)[:5]))
     stubs = [(_Inert, name) for name in inert]
     try:
@@ -168,7 +168,7 @@ def read_rvc_model(path):
             raise ModelError("The model's weights are in an unexpected format.")
     vocoder = str(cpt.get("vocoder") or "HiFi-GAN")
     if vocoder.lower().replace("-", "") not in ("hifigan",):
-        raise ModelError("This model uses the %s vocoder, which RTTS doesn't support yet (only HiFi-GAN)." % vocoder)
+        raise ModelError("This model uses the %s vocoder, which RPTTS doesn't support yet (only HiFi-GAN)." % vocoder)
     emb = weight.get("enc_p.emb_phone.weight")
     if emb is None or emb.dim() != 2:
         raise ModelError("This isn't an RVC voice model (no content encoder).")
@@ -192,7 +192,7 @@ def read_rvc_model(path):
         if math.prod(upsample) * 100 != sr:                     # 100 frames per second, as RVC's pipeline needs
             raise ValueError("upsample rates %r don't fit %d Hz" % (upsample, sr))
     except (TypeError, ValueError) as e:
-        raise ModelError("The model's config isn't one RTTS understands (%s)." % e)
+        raise ModelError("The model's config isn't one RPTTS understands (%s)." % e)
 
     sd = fold_weight_norm({k: v for k, v in weight.items() if not k.startswith("enc_q.")})
     for k, v in sd.items():
@@ -215,7 +215,7 @@ def read_rvc_model(path):
                                     "creation_date", "dataset_lenght") if isinstance(cpt.get(k), (str, int, float))}
     embedder = str(cpt.get("embedder_model") or "contentvec").lower()
     if embedder not in ("contentvec", "hubert_base", "hubert"):
-        raise ModelError("This model was trained with the %r embedder; RTTS only has ContentVec / HuBERT base."
+        raise ModelError("This model was trained with the %r embedder; RPTTS only has ContentVec / HuBERT base."
                          % embedder)
     meta = {"version": version, "f0": bool(f0), "sr": sr, "config": config, "speakers": config[-3],
             "dtype": str(next(iter(sd.values())).dtype).replace("torch.", ""), "info": info}

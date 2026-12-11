@@ -69,7 +69,7 @@ if ($Installed) {
     }
     $py = Find-OwnPython
     if (-not $py) {
-        & $uv python install 3.13 --no-bin --no-registry
+        $null = Invoke-Watched $uv @("python", "install", "3.13", "--no-bin", "--no-registry") "Python 3.13"
         $py = Find-OwnPython
     }
     if (-not $py) { Fail "Couldn't download Python. Check your internet connection, then $again." }
@@ -96,13 +96,19 @@ if ($Installed) {
 function New-Venv($path) {
     if (Test-Path "$path\Scripts\python.exe") { return }
     # installed copy: Python's own venv, which records the real folder (uv would record its link)
+    Send-SetupProgress "install" -what "Creating the environment $(Split-Path -Leaf $path)"
     if ($uv -and -not $Installed) { & $uv venv --python $py $path } else { & $py -m venv $path }
     if ($LASTEXITCODE -ne 0) { Fail "Couldn't create $path" }
 }
-function Install-Packages($venv, [string[]]$packages) {
+function Install-Packages($venv, [string[]]$packages, $what = "packages") {
     $vpy = "$venv\Scripts\python.exe"
-    if ($uv) { & $uv pip install --python $vpy @packages } else { & $vpy -m pip install --disable-pip-version-check @packages }
-    if ($LASTEXITCODE -ne 0) { Fail "Installing $packages failed. Check your internet connection, then $again." }
+    if ($uv) {
+        $code = Invoke-Watched $uv (@("pip", "install", "--python", $vpy) + $packages) $what
+    } else {
+        & $vpy -m pip install --disable-pip-version-check @packages
+        $code = $LASTEXITCODE
+    }
+    if ($code -ne 0) { Fail "Installing $packages failed. Check your internet connection, then $again." }
 }
 
 # 2. RTTS's own environment (an installed copy has the exe instead)
@@ -149,14 +155,15 @@ Step "RVC environment (.venv-rvc) with PyTorch $TorchVersion+$index ($size the f
 Start-EnvironmentSetup "$root\.venv-rvc"
 New-Venv "$root\.venv-rvc"
 $have = ""
+Send-SetupProgress "verify" -what "Checking PyTorch"
 try { $have = & "$root\.venv-rvc\Scripts\python.exe" -I -c "import torch; print(torch.__version__)" 2>$null } catch { }
 if ("$have".Trim() -ne "$TorchVersion+$index") {
     # the exact build (e.g. 2.14.1+cu126): a plain ==2.14.1 would accept an installed +cpu build and keep it
-    Install-Packages "$root\.venv-rvc" @("torch==$TorchVersion+$index", "--index-url", "https://download.pytorch.org/whl/$index")
+    Install-Packages "$root\.venv-rvc" @("torch==$TorchVersion+$index", "--index-url", "https://download.pytorch.org/whl/$index") "PyTorch $TorchVersion+$index"
 } else {
     Write-Host "PyTorch $have is already installed."
 }
-Install-Packages "$root\.venv-rvc" @("-r", "$root\requirements-rvc.txt")
+Install-Packages "$root\.venv-rvc" @("-r", "$root\requirements-rvc.txt") "character voice packages"
 
 # 5. Base models: downloaded from the RVC project (pinned, SHA-256 checked), then saved as .safetensors
 Step "RVC base models (HuBERT + RMVPE, about 370 MB the first time)"
@@ -177,6 +184,7 @@ if ($CopyModelsFrom) {
 # 7. Check what the worker will run on
 Step "Checking the RVC worker"
 $check = "import sys; sys.path.insert(0, sys.argv[1]); from worker import pick_device; print('Character voices will run on: ' + pick_device('auto')[2])"
+Send-SetupProgress "verify" -what "Checking the RVC worker"
 & "$root\.venv-rvc\Scripts\python.exe" -I -c $check "$root\rvc_worker"
 if ($LASTEXITCODE -ne 0) { Fail "The RVC worker couldn't start (see above)." }
 

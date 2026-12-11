@@ -6,7 +6,8 @@ only (the same framing as tts_worker/worker.py); nothing listens on the network;
 is always the processor (CUDA is never initialised, nothing goes to the graphics card). Only the model of the language
 that is picked is loaded. Message text is never written to the log.
 
-Commands: hello, load {model_dir, threads, warm}, unload, translate {texts, prefix, beam, max_ratio}, convert {recipe,
+Commands: hello, load {model_dir, threads, warm, prefix, suffix}, unload, translate {texts, prefix, suffix, beam,
+max_ratio}, convert {recipe,
 src_dir, out_dir, model_id}, stats, quit.
 """
 
@@ -169,7 +170,7 @@ class Worker:
         warm_ms = None
         if req.get("warm", True):                   # first-use setup now, not on the first chat message
             t = time.perf_counter()
-            self._translate(["Hello there."], str(req.get("prefix") or ""), 1, 3.0)
+            self._translate(["Hello there."], str(req.get("prefix") or ""), 1, 3.0, suffix=str(req.get("suffix") or ""))
             warm_ms = (time.perf_counter() - t) * 1000
         log("Loaded %s (%d threads) in %.0f ms, warm-up %s ms" % (self.meta.get("id"), threads, load_ms,
                                                                   "-" if warm_ms is None else "%.0f" % warm_ms))
@@ -192,12 +193,16 @@ class Worker:
         return {"unloaded": had, "stats": process_stats()}
 
     def _translate(self, texts, prefix, beam, max_ratio, max_tokens=256, length_penalty=1.0, repetition_penalty=1.0,
-                   no_repeat_ngram_size=0):
+                   no_repeat_ngram_size=0, suffix=""):
         batch, limits = [], []
         for text in texts:
             pieces = self.sp_src.encode(text, out_type=str)
             if prefix:
-                pieces = [prefix] + pieces
+                # (RPTTS 0.9.3) several pieces separated by spaces: MADLAD-400's tokenizer gives "▁ <2es_419>", and
+                # without the lone "▁" the model's output fell apart (measured, session 27)
+                pieces = prefix.split(" ") + pieces
+            if suffix:                              # (RPTTS 0.9.3) a T5 model's end token (MADLAD-400: "</s>")
+                pieces = pieces + [suffix]
             batch.append(pieces)
             limits.append(min(max_tokens, int(len(pieces) * max_ratio) + 10))
         # (no replace_unknowns: it copied raw source pieces such as "▁state" into Chinese output; measured)
@@ -231,7 +236,8 @@ class Worker:
                                                  int(req.get("max_tokens") or 256),
                                                  float(req.get("length_penalty") or 1.0),
                                                  float(req.get("repetition_penalty") or 1.0),
-                                                 int(req.get("no_repeat_ngram_size") or 0))
+                                                 int(req.get("no_repeat_ngram_size") or 0),
+                                                 str(req.get("suffix") or ""))
         self.count += 1
         return {"outputs": outs, "ms": round((time.perf_counter() - t) * 1000, 2),
                 "cpu_ms": round((time.process_time() - cpu0) * 1000, 1), "tok_in": n_in, "tok_out": n_out,

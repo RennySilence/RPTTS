@@ -43,7 +43,19 @@ for _k in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE", "HF_DATASETS_OFFLINE", "HF_
 # memory every chunk of a message; with fixed segments the freed smaller blocks couldn't be reused and the cache grew
 # with every long message (Turbo: 5.0 GB of video memory after a few 14 s messages; with this, 3.8 GB, flat).
 # Measured bit-identical audio with and without it for Chatterbox and Qwen3-TTS (2026-11-30).
-os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+# RPTTS session 39 (experimental AMD): an AMD environment (.venv-*-rocm, PyTorch built for ROCm) keeps PyTorch's own
+# allocator settings: expandable segments are unverified on Windows HIP. RPTTS_ROCM_ALLOC_CONF tries others (testers).
+# MIOpen (AMD's cuDNN) keeps its tuning results in RPTTS's data folder (RTTS sets the paths) and looks them up instead
+# of searching again (FAST: a missed shape uses its immediate-mode solver; Windows had a bug that re-tuned every call).
+ROCM = os.environ.get("RPTTS_BACKEND") == "rocm" or sys.prefix.lower().rstrip("\\/").endswith("-rocm")
+if ROCM:
+    os.environ.pop("PYTORCH_CUDA_ALLOC_CONF", None)
+    if os.environ.get("RPTTS_ROCM_ALLOC_CONF"):
+        os.environ["PYTORCH_HIP_ALLOC_CONF"] = os.environ["RPTTS_ROCM_ALLOC_CONF"]
+    os.environ.setdefault("MIOPEN_FIND_MODE", "FAST")
+    os.environ.setdefault("MIOPEN_LOG_LEVEL", "3")
+else:
+    os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 # unused cached video memory goes back to Windows (and a game) after this long idle; RTTS_TTS_IDLE_RELEASE=0 keeps it
 IDLE_RELEASE_S = float(os.environ.get("RTTS_TTS_IDLE_RELEASE") or 20.0)
 
@@ -97,7 +109,8 @@ def cuda_broken(e):
     if type(e).__name__ == "OutOfMemoryError" or "out of memory" in text:
         return False
     return type(e).__name__ == "AcceleratorError" or any(s in text for s in (
-        "device-side assert", "illegal memory access", "unspecified launch failure", "CUDA error: misaligned"))
+        "device-side assert", "illegal memory access", "unspecified launch failure", "CUDA error: misaligned",
+        "HIP error: misaligned", "hipErrorIllegalAddress", "hipErrorLaunchFailure"))
 
 
 def cuda_memory(reset=False):
@@ -129,10 +142,50 @@ SYNC_FLAGS = {"auto": 0, "spin": 1, "yield": 2, "block": 4}     # cudaDeviceSche
 SYNC_MODE = "yield"
 
 
+def gpu_build():
+    """RPTTS session 39: what this environment's PyTorch was built for: "rocm" (AMD), "cuda" (NVIDIA) or "cpu"."""
+    import torch
+    if getattr(torch.version, "hip", None):
+        return "rocm"
+    return "cuda" if torch.version.cuda else "cpu"
+
+
+def hip_runtime():
+    """The HIP runtime DLL (amdhip64_*.dll) a ROCm build of PyTorch has loaded: found among this process's modules,
+    else in the folders TheRock's wheels put it in. None if there is none."""
+    import ctypes
+    import glob
+    from ctypes import wintypes
+    try:
+        k32, psapi = ctypes.WinDLL("kernel32"), ctypes.WinDLL("psapi")
+        k32.GetCurrentProcess.restype = wintypes.HANDLE
+        psapi.EnumProcessModules.argtypes = (wintypes.HANDLE, ctypes.POINTER(ctypes.c_void_p), wintypes.DWORD,
+                                             ctypes.POINTER(wintypes.DWORD))
+        k32.GetModuleFileNameW.argtypes = (ctypes.c_void_p, wintypes.LPWSTR, wintypes.DWORD)
+        mods, need = (ctypes.c_void_p * 1024)(), wintypes.DWORD()
+        if psapi.EnumProcessModules(k32.GetCurrentProcess(), mods, ctypes.sizeof(mods), ctypes.byref(need)):
+            buf = ctypes.create_unicode_buffer(1024)
+            for h in mods[:min(1024, need.value // ctypes.sizeof(ctypes.c_void_p))]:
+                if h and k32.GetModuleFileNameW(h, buf, 1024) and \
+                        os.path.basename(buf.value).lower().startswith("amdhip64"):
+                    return buf.value
+    except Exception:
+        pass
+    import torch
+    site = os.path.dirname(os.path.dirname(torch.__file__))
+    for folder in (os.path.join(os.path.dirname(torch.__file__), "lib"), os.path.join(site, "_rocm_sdk_core", "bin"),
+                   os.path.join(site, "_rocm_sdk_core", "lib")):
+        found = sorted(glob.glob(os.path.join(folder, "amdhip64*.dll")))
+        if found:
+            return found[-1]
+    return None
+
+
 def blocking_cuda_waits(mode=None):
     """How the processor waits for the graphics card. CUDA's default spins a core; "block" sleeps (what the RVC
     worker does: no processor time while waiting), "yield" polls but gives the core to any other thread that wants
-    it. Must run before CUDA is first used. Best effort."""
+    it. Must run before CUDA is first used. Best effort. RPTTS session 39: on a ROCm build the same flags go to HIP
+    (hipSetDeviceFlags takes the same values), else HIP would spin a core beside the game."""
     global SYNC_MODE
     mode = (os.environ.get("RTTS_TTS_SYNC") or mode or SYNC_MODE).lower()
     if os.environ.get("RTTS_TTS_SPIN") == "1":
@@ -146,8 +199,43 @@ def blocking_cuda_waits(mode=None):
             os.path.isdir(lib) else None
         if name:
             ctypes.CDLL(os.path.join(lib, name)).cudaSetDeviceFlags(SYNC_FLAGS.get(mode, 4))
+        elif getattr(torch.version, "hip", None):
+            path = hip_runtime()
+            if not path:
+                log("HIP wait mode not set (amdhip64 not found)")
+                return
+            rc = ctypes.CDLL(path).hipSetDeviceFlags(ctypes.c_uint(SYNC_FLAGS.get(mode, 4)))
+            if rc:
+                log("HIP wait mode not set (hipSetDeviceFlags returned %s)" % rc)
     except Exception as e:
         log("CUDA wait mode not set (%s)" % e)
+
+
+def hip_device(torch):
+    """RPTTS session 39: the AMD card to use when several are visible (a Radeon card beside a Ryzen's integrated
+    graphics): RPTTS_GPU_INDEX if set, else one whose architecture this PyTorch build has kernels for, most memory
+    first. Made the current device, so every "cuda" tensor lands on it. (index, architecture)."""
+    count = torch.cuda.device_count()
+    want = os.environ.get("RPTTS_GPU_INDEX", "").strip()
+    built = set(torch.cuda.get_arch_list() or [])
+    cards = []
+    for i in range(count):
+        p = torch.cuda.get_device_properties(i)
+        arch = (getattr(p, "gcnArchName", "") or "").split(":")[0]
+        cards.append((arch in built, p.total_memory, -i, i, arch))
+    if want.isdigit() and int(want) < count:
+        pick = next(c for c in cards if c[3] == int(want))
+    else:
+        pick = max(cards)
+    torch.cuda.set_device(pick[3])
+    GPU_INFO["arch_built"] = bool(pick[0])
+    if not pick[0]:
+        log("This PyTorch build has no kernels for %s (it has %s): set up its AMD build again for this card."
+            % (pick[4] or "this card", ", ".join(sorted(built)) or "none"))
+    return pick[3], pick[4]
+
+
+GPU_INFO = {}                  # what pick_device found (load replies carry it: backend, arch, gpu index / count)
 
 
 class Channel:
@@ -187,21 +275,40 @@ class UserError(Exception):
 
 
 def pick_device(pref, sync=None):
-    """(device string, description). CUDA when it works and is wanted, else the processor."""
+    """(device string, description). CUDA when it works and is wanted, else the processor. RPTTS session 39: a ROCm
+    build of PyTorch keeps the "cuda" device type for AMD cards (HIP), so everything below is the same for them; the
+    description says ROCm and the card's architecture (never "CPU": RTTS reads that word as the processor).
+    RPTTS_GPU_FAULT=init (tests) makes the card fail its test, as a broken driver would."""
     import torch
     pref = (pref or "auto").lower()
+    build = gpu_build()
+    GPU_INFO.clear()
+    GPU_INFO.update(backend="cpu", build=build)
     if pref in ("auto", "cuda"):
         blocking_cuda_waits(sync)                     # before CUDA's first use
     if pref in ("auto", "cuda") and torch.cuda.is_available():
         try:
+            if os.environ.get("RPTTS_GPU_FAULT") == "init":
+                raise RuntimeError("RPTTS_GPU_FAULT=init: simulated graphics card failure")
+            index, arch = hip_device(torch) if build == "rocm" else (0, "")
             (torch.ones(8, device="cuda") * 2).sum().item()        # make sure the driver really runs it
-            name = torch.cuda.get_device_name(0)
-            mem = torch.cuda.get_device_properties(0).total_memory / 1024 ** 3
+            name = torch.cuda.get_device_name(index)
+            mem = torch.cuda.get_device_properties(index).total_memory / 1024 ** 3
+            GPU_INFO.update(backend=build, gpu_index=index, gpu_count=torch.cuda.device_count())
+            if build == "rocm":
+                GPU_INFO.update(arch=arch, hip=torch.version.hip)
+                return "cuda", "%s (ROCm %s, %s, %.0f GB, experimental)" % (name, torch.version.hip, arch, mem)
             return "cuda", "%s (CUDA %s, %.0f GB)" % (name, torch.version.cuda, mem)
         except Exception:
             log("CUDA is available but failed a test, using the processor:\n" + traceback.format_exc())
+            GPU_INFO["backend"] = "cpu-fallback"
+    elif pref == "cuda" and build == "rocm":
+        raise UserError("This voice needs a graphics card, and PyTorch (ROCm) can't use the AMD card here: update "
+                        "the AMD Adrenalin driver, or check that the card is a supported Radeon (RX 7000 / 9000).")
     elif pref == "cuda":
         raise UserError("This voice needs an NVIDIA graphics card (CUDA), and PyTorch can't use one here.")
+    if pref == "cuda" and build == "rocm" and GPU_INFO["backend"] == "cpu-fallback":
+        raise UserError("This voice needs a graphics card, and the card failed PyTorch's test (see tts-worker.log).")
     import platform
     return "cpu", "%s (processor)" % (platform.processor() or "processor")
 
@@ -341,7 +448,8 @@ class Worker:
         # CUDA is not touched here: a processor-only engine (Pocket TTS) shouldn't cost any video memory
         import torch
         return {"protocol": PROTOCOL, "python": sys.version.split()[0], "torch": torch.__version__,
-                "cuda_build": torch.version.cuda, "pid": os.getpid()}
+                "cuda_build": torch.version.cuda, "pid": os.getpid(), "backend": gpu_build(),
+                "hip_build": getattr(torch.version, "hip", None)}
 
     def load(self, req):
         import importlib
@@ -383,6 +491,7 @@ class Worker:
         info = {"sr": SR, "voices": self.engine.voices(), "load_seconds": load_s, "warmup_seconds": warm_s, "cuda_wait": SYNC_MODE,
                 "device": device, "device_text": text, "threads": torch.get_num_threads()}
         info.update(self.engine.info())
+        info.update(GPU_INFO)                       # RPTTS session 39: backend (cuda / rocm / cpu / cpu-fallback), arch
         if device == "cuda":
             info["vram_allocated_mb"] = round(torch.cuda.memory_allocated() / 2 ** 20)
             info["vram_reserved_mb"] = round(torch.cuda.memory_reserved() / 2 ** 20)
@@ -602,7 +711,7 @@ def main():
                         log("Returning cached video memory failed: %s" % e)
                         if cuda_broken(e):
                             log("The graphics card reported an error this worker can't recover from: ending it "
-                                "(RTTS starts a fresh one for the next message)")
+                                "(RPTTS starts a fresh one for the next message)")
                             return 3
                     release_at = None
                 else:
@@ -637,7 +746,7 @@ def main():
                         "kind": "user" if user else "internal", "etype": e.__class__.__name__, "more": False,
                         "fatal": cuda_broken(e)})
             if not user and cuda_broken(e):         # every later call would fail the same way: start afresh
-                log("The graphics card reported an error this worker can't recover from: ending it (RTTS starts a "
+                log("The graphics card reported an error this worker can't recover from: ending it (RPTTS starts a "
                     "fresh one and tries the message again)")
                 return 3
         if cmd in ("synth", "stream", "load") and IDLE_RELEASE_S > 0:

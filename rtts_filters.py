@@ -247,7 +247,7 @@ class GasMask:
     def __init__(self, amount, sr):
         self.fir = Fir(_gasmask_ir(round(amount, 2), sr))
         self.drive = 1.0 + 1.2 * amount           # mild saturation (the mask's diaphragm)
-        self.makeup = 1.0 + 0.25 * amount         # what the muffling takes from loudness (a midpoint of Turbo and Makima)
+        self.makeup = 1.0 + 0.25 * amount         # what the muffling takes from loudness (a midpoint of two measured voices)
         self.tail_s = len(self.fir.h) / float(sr)
 
     def process(self, x):

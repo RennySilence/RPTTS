@@ -68,6 +68,39 @@ Uncle Fu speaking a neutral sentence (`benchmarks/checks/voice_refs.py --passage
 recording, like the Chatterbox voices made from the same speakers. RPTTS turns each into a voice state the first
 time it is used and keeps it in `models\pocket-tts\russian\embeddings\`.
 
+### Pocket TTS Korean (RPTTS session 37)
+
+Model: [seastar105/pocket-tts-korean-100m](https://huggingface.co/seastar105/pocket-tts-korean-100m) (commit
+`fed23331d461a7a0bfc6bfa30ca6b0099f4e9ad3`; `korean.yaml`, `model.safetensors`, `tokenizer.model`; weights **CC BY
+4.0**), by seastar105: a community model, not an official Kyutai release. A 6-layer student depth-distilled from the
+author's 24-layer Korean teacher (seastar105/pocket-tts-korean-300m), initialised from Kyutai's English Pocket TTS
+(CC BY 4.0), trained on seastar105/emilia-yodas-ko-filtered-pocket-tts; Mimi codec frozen. Voice cloning, no voices of
+its own. Its card asks for voice prompts from speakers who consented to voice cloning. Known limits from the card:
+English reading is very poor (Korean only in practice), numbers / abbreviations / rare names untested (RPTTS writes
+digits as Korean words before it speaks; Latin letters are left as they are).
+
+Its six voices (`models\pocket-voices\ko\*.wav`, packed with RPTTS) are short Korean recordings made for RPTTS on
+the developer's PC with Qwen3-TTS 1.7B (Apache-2.0) and its built-in speakers Sohee (Qwen's native Korean speaker),
+Vivian, Serena, Ryan, Aiden and Uncle Fu speaking a neutral sentence (`benchmarks/checks/voice_refs.py --passage
+ko`): synthetic voices, nobody's recording, like the Russian ones. RPTTS turns each into a voice state the first time
+it is used and keeps it in `models\pocket-tts\korean\embeddings\`.
+
+### Pocket TTS Indonesian (RPTTS session 38)
+
+Model: [anak10thn/pocket-tts-indonesian](https://huggingface.co/anak10thn/pocket-tts-indonesian) (commit
+`17257664e384561c957b02ac92edd1a24807f0e5`, the revision its card's usage names; `indonesian_6l.yaml`,
+`6l/model.safetensors`, `tokenizer.model`; weights **CC BY 4.0**, following its training data), by anak10thn: a
+community model, not an official Kyutai release. The 6-layer student its card recommends, depth-distilled from the
+author's 24-layer Indonesian teacher, initialised from Kyutai's English Pocket TTS (CC BY 4.0), trained on 502 hours of
+the LEMAS Indonesian speech dataset (LEMAS-Project/LEMAS-Dataset-train). Voice cloning. RPTTS runs it with the EOS
+threshold its card recommends (-6.0), writes digits as Indonesian words and leaves out characters its tokenizer
+doesn't know before it speaks.
+
+Its four voices (`models\pocket-voices\id\*.wav`, packed with RPTTS) are the Common Voice 22.0 Indonesian prompts the
+model's author picked for it (its `voices/` folder): four volunteers' recordings from Mozilla Common Voice, released
+under **CC0 1.0** (public domain), resampled to 24 kHz. RPTTS turns each into a voice state the first time it is used
+and keeps it in `models\pocket-tts\indonesian\embeddings\`.
+
 ### Pocket TTS Japanese (RPTTS 0.9.1)
 
 Model: [takuma104/pocket-tts-ja-cc](https://huggingface.co/takuma104/pocket-tts-ja-cc) (weights CC BY 4.0), by

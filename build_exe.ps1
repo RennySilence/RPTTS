@@ -12,8 +12,13 @@
     the exe you run here isn't replaced).
 
     The exe's version (Properties > Details) is RPTTS_VERSION in RTTS.py, written into build\rptts-version.txt.
+
+.PARAMETER Edition
+    A test build's edition, baked into the exe as _internal\rptts-edition.json (RTTS.py read_edition): its name
+    follows the version everywhere, and "amd-experimental" is kept off the public update channel. Only
+    make_installer.ps1 -Edition uses it; without it the exe is the public build.
 #>
-param([string]$OutDir = "")
+param([string]$OutDir = "", [string]$Edition = "")
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 Set-Location $root
@@ -33,6 +38,22 @@ $fileVersion = [regex]::Match($src, '(?m)^RPTTS_FILE_VERSION\s*=\s*"([^"]+)"').G
 if ($version -notmatch '^\d+\.\d+\.\d+(?:[A-Z]| Hotfix [1-9]\d*)?$') { Fail "RPTTS_VERSION in RTTS.py is invalid (found '$version')." }
 if ($fileVersion -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') { Fail "RPTTS_FILE_VERSION in RTTS.py should look like 1.2.3 or 1.2.3.4 (found '$fileVersion')." }
 $nums = (@($fileVersion.Split(".")) + "0", "0")[0..3] -join ", "
+# test-build editions: id -> the name shown after the version, whether the build may update itself, and its own data
+# folder in %APPDATA% (session 41: it installs beside the public RPTTS; keep in step with RPTTS.iss EditionData)
+$Editions = @{ "amd-experimental" = @{ Name = "AMD Experimental"; Updates = $false; Data = "RPTTS-AMD" } }
+$editionData = @()
+$shown = $version
+if ($Edition) {
+    if (-not $Editions.ContainsKey($Edition)) { Fail "Unknown -Edition '$Edition' (known: $($Editions.Keys -join ', '))." }
+    if (-not $OutDir) { Fail "-Edition is for make_installer.ps1 (it needs -OutDir, so this folder's RPTTS.exe stays the public build)." }
+    $ed = $Editions[$Edition]
+    $shown = "$version $($ed.Name)"
+    $editionDir = "$root\build\edition"
+    New-Item -ItemType Directory -Force $editionDir | Out-Null
+    $json = '{"id": "' + $Edition + '", "name": "' + $ed.Name + '", "updates": ' + $(if ($ed.Updates) { "true" } else { "false" }) + ', "data": "' + $ed.Data + '"}'
+    [IO.File]::WriteAllText("$editionDir\rptts-edition.json", $json, [Text.UTF8Encoding]::new($false))
+    $editionData = @("--add-data", "$editionDir\rptts-edition.json;.")
+}
 $versionFile = "$root\build\rptts-version.txt"
 New-Item -ItemType Directory -Force "$root\build" | Out-Null
 $versionInfo = @"
@@ -43,12 +64,12 @@ VSVersionInfo(
     StringFileInfo([StringTable('040904B0', [
       StringStruct('CompanyName', 'RennySilence'),
       StringStruct('FileDescription', 'RPTTS - Roleplay Text-to-speech'),
-      StringStruct('FileVersion', '$version Beta'),
+      StringStruct('FileVersion', '$shown Beta'),
       StringStruct('InternalName', 'RPTTS'),
       StringStruct('LegalCopyright', 'Copyright (c) 2026 RTTS contributors and RennySilence (MIT licence)'),
       StringStruct('OriginalFilename', 'RPTTS.exe'),
       StringStruct('ProductName', 'RPTTS'),
-      StringStruct('ProductVersion', '$version Beta'),
+      StringStruct('ProductVersion', '$shown Beta'),
       StringStruct('Comments', 'A custom build of RTTS: https://github.com/RennySilence/RPTTS')
     ])]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])
@@ -80,7 +101,7 @@ $ErrorActionPreference = "Continue"
 & $py -m PyInstaller --noconfirm --clean --onedir --windowed --name RPTTS --log-level WARN `
     --version-file $versionFile `
     --icon "$root\rptts.ico" --add-data "$root\rptts.ico;." --add-data "$root\assets\fonts;assets\fonts" `
-    --add-data "$root\LICENSE;." `
+    --add-data "$root\LICENSE;." @editionData `
     --hidden-import pynput.keyboard._win32 --hidden-import pynput.mouse._win32 @collect `
     --distpath "$work\dist" --workpath "$work\work" --specpath "$work" "$root\RTTS.py"
 $code = $LASTEXITCODE

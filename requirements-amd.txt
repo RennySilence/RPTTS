@@ -1,0 +1,32 @@
+# RPTTS session 39 (experimental AMD): constraints for the ROCm environments. setup_amd.ps1 passes this file with
+# -c when it installs PyTorch from AMD's index (torch[device-<gfx target>]==2.15.0+rocm10.2.0, with
+# torchaudio==2.11.0.3+rocm10.2.0 for Chatterbox and Qwen3-TTS), so the ROCm Core SDK 10.2.0 runtime it pulls in
+# stays exactly this one. Resolved together for gfx1200, gfx1201, gfx1100, gfx1101, gfx1102 and gfx1151 on
+# 2026-12-10 (Python 3.13; Qwen3-TTS's environment: 3.12). Constraints for packages a card doesn't need are ignored.
+rocm==10.2.0
+rocm-bootstrap==0.3.0
+rocm-sdk-core==10.2.0
+rocm-sdk-libraries==10.2.0
+rocm-sdk-device-gfx1200==10.2.0
+rocm-sdk-device-gfx1201==10.2.0
+rocm-sdk-device-gfx1100==10.2.0
+rocm-sdk-device-gfx1101==10.2.0
+rocm-sdk-device-gfx1102==10.2.0
+rocm-sdk-device-gfx1103==10.2.0
+rocm-sdk-device-gfx1150==10.2.0
+rocm-sdk-device-gfx1151==10.2.0
+rocm-sdk-device-gfx1152==10.2.0
+rocm-sdk-device-gfx1153==10.2.0
+amd-torch-device-gfx12-0==2.15.0+rocm10.2.0
+amd-torch-device-gfx110x==2.15.0+rocm10.2.0
+amd-torch-device-gfx115x==2.15.0+rocm10.2.0
+amd-torch-device-gfx1200==2.15.0+rocm10.2.0
+amd-torch-device-gfx1201==2.15.0+rocm10.2.0
+amd-torch-device-gfx1100==2.15.0+rocm10.2.0
+amd-torch-device-gfx1101==2.15.0+rocm10.2.0
+amd-torch-device-gfx1102==2.15.0+rocm10.2.0
+amd-torch-device-gfx1103==2.15.0+rocm10.2.0
+amd-torch-device-gfx1150==2.15.0+rocm10.2.0
+amd-torch-device-gfx1151==2.15.0+rocm10.2.0
+amd-torch-device-gfx1152==2.15.0+rocm10.2.0
+amd-torch-device-gfx1153==2.15.0+rocm10.2.0

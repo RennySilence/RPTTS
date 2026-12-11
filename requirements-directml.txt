@@ -1,0 +1,8 @@
+# RPTTS session 39 (experimental AMD): Kokoro on the graphics card (.venv-directml, ort_worker\worker.py).
+# onnxruntime's DirectML build, at its last release (DirectML is in sustained engineering): it can't share a process
+# with RPTTS's own onnxruntime 1.32, so it runs in this helper; kokoro-onnx keeps reading the text and choosing the
+# voice in RPTTS, and only the model runs here. Any DirectX 12 graphics card; made for AMD Radeon cards.
+onnxruntime-directml==1.24.4
+numpy==2.5.5
+# reads Kokoro's model to rewrite the operators DirectML refuses (ort_worker\dml_fix.py)
+onnx==1.23.2

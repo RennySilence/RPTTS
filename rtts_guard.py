@@ -25,7 +25,7 @@ and the language never change), pause speech, or continue. No notice again for 3
 10 minutes after any other answer or none; at most MAX_NOTICES per session.
 
 This is a warning, never a guarantee: graphics driver timeouts have causes RTTS can't see (the 2026-12-02 timeout
-was on the 3D engine while RTTS was idle: docs\\gpu-incident-2026-12-02.md).
+was on the 3D engine while RTTS was idle).
 
 Tests: benchmarks\\checks\\guard_check.py (the rules, recommendations, the notice window, a replay of diagnostics
 files, the cost) and the simulated-pressure part of benchmarks\\ui_check.py (RTTS_GUARD_SIM=<json file>: the guard
@@ -238,10 +238,12 @@ else:
 
 
 class Sampler:
-    """The real numbers: NVML (free memory, slowdown reasons) + Windows' per-process graphics memory counters."""
+    """The real numbers: NVML (free memory, slowdown reasons) + Windows' per-process graphics memory counters. Session
+    39: on an AMD card the card's memory comes from Windows too (rtts_diag.card_reader, rptts_gpu.DxgiCard: no
+    slowdown reasons, so the "hw" sign never shows; the free memory, spill and stall signs work the same)."""
 
     def __init__(self):
-        self.nvml = rtts_diag.Nvml.open()
+        self.nvml = rtts_diag.card_reader()
         self.mem = None
         try:
             self.mem = MemCounters()
@@ -305,7 +307,7 @@ class SimSampler:
 
 def make_sampler():
     """The sampler RTTS uses: simulated when RTTS_GUARD_SIM names a file, else the real counters (None if the card
-    can't be read: no NVIDIA driver)."""
+    can't be read: no NVIDIA driver and no AMD card)."""
     sim = os.environ.get("RTTS_GUARD_SIM")
     if sim:
         return SimSampler(sim)

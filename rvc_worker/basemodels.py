@@ -69,6 +69,7 @@ def download(base, dest_dir, progress=None):
         got = part.stat().st_size
         if got != base.size:
             raise IOError("%s: download was incomplete (%d of %d bytes)" % (base.name, got, base.size))
+        phase("verify", "Checking %s" % base.name)
         digest = sha256_of(part)
         if digest != base.sha256:
             raise IOError("%s: checksum mismatch (got %s)" % (base.name, digest))
@@ -97,7 +98,40 @@ def ready(base_dir):
     return True
 
 
+# Session 33: when the RPTTS installer or RPTTS reads the output (setup_common.ps1 sets RPTTS_PROGRESS=1), progress
+# goes out as "@@ <phase>|<done>|<total>|<bytes per second>|<what>" lines (-1 = not known), at most twice a second.
+PROGRESS_LINES = os.environ.get("RPTTS_PROGRESS") == "1"
+_rate = {"name": None, "samples": [], "sent": 0.0}
+
+
+def phase(kind, what, done=-1, total=-1, speed=-1):
+    """One progress line (only when the setup's reader asked for them)."""
+    if PROGRESS_LINES:
+        print("@@ %s|%d|%d|%d|%s" % (kind, done, total, speed, what.replace("|", "/")), flush=True)
+
+
+def _progress_line(name, done, total):
+    import time
+
+    now = time.monotonic()
+    if _rate["name"] != name:
+        _rate.update(name=name, samples=[], sent=0.0)
+    samples = _rate["samples"]
+    samples.append((now, done))
+    while len(samples) > 2 and samples[0][0] < now - 5:
+        samples.pop(0)
+    if done < total and now - _rate["sent"] < 0.5:
+        return
+    _rate["sent"] = now
+    span = now - samples[0][0]
+    speed = int((done - samples[0][1]) / span) if span >= 2 else -1
+    phase("download", "Downloading %s" % name, done, total, speed)
+
+
 def _print_progress(name, done, total):
+    if PROGRESS_LINES:
+        _progress_line(name, done, total)
+        return
     pct = done * 100 // total if total else 0
     sys.stderr.write("\r  %s: %3d%% (%d / %d MB)" % (name, pct, done // 1000000, total // 1000000))
     if done >= total:
